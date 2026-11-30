@@ -2,8 +2,11 @@
 useDefault = true
 
 [allowlist]
-description = "Historical leak, key rotated (see SECURITY.md). Only these commits are allowlisted."
+description = "Historical leak (rotated, see SECURITY.md) + the compose-only SeaweedFS dev credentials."
 commits = [
   "36aaec48a7811b6bfed50d3686218816748bfee4",  # original commit
   "51c29d66441707dc08fb579d4d12b3182906b83e",  # same key, carried over by the frontend/ move
+]
+paths = [
+  '''^infra/seaweedfs/s3\.json$''',  # local dev storage creds, never used outside compose
 ]

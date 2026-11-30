@@ -2,7 +2,6 @@
 #
 # Dev defaults only. For production set real secrets (see backend/.env.example) and put a
 # TLS reverse proxy in front (WebSocket upgrade on /core/api/v1/client/boards/*/ws).
-# SeaweedFS (S3-compatible) joins in M3 (ADR-010; MinIO no longer publishes Docker Hub images).
 name: boardy
 
 services:
@@ -29,6 +28,21 @@ services:
       timeout: 3s
       retries: 20
 
+  # S3-compatible object storage (ADR-010). Dev credentials live in infra/seaweedfs/s3.json;
+  # the bucket is private and created by the API at startup.
+  seaweedfs:
+    image: chrislusf/seaweedfs:3.80
+    command: server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
+    volumes:
+      - seaweeddata:/data
+      - ./infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    ports: ["${SEAWEED_PORT:-8333}:8333"]
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "8333"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
   # Catches every outgoing email in dev: UI at http://localhost:8025
   mailpit:
     image: axllent/mailpit:latest
@@ -40,12 +54,18 @@ services:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       mailpit: { condition: service_started }
+      seaweedfs: { condition: service_healthy }
     environment:
       DEBUG: "true"
       DATABASE_URL: postgres://boardy:boardy@postgres:5432/boardy
       REDIS_URL: redis://redis:6379/0
       FRONTEND_BASE_URL: http://localhost:3000
       MAIL_BACKEND: smtp
+      BUCKET_ENDPOINT: http://seaweedfs:8333
+      BUCKET_PUBLIC_ENDPOINT: http://localhost:${SEAWEED_PORT:-8333}  # what the browser reaches
+      BUCKET_KEY: boardy
+      BUCKET_SECRET: boardy-dev-storage-secret
+      BUCKET_NAME: boardy
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       # Optional sign-in providers: set these in the root .env to enable them.
@@ -71,3 +91,4 @@ services:
 
 volumes:
   pgdata:
+  seaweeddata:

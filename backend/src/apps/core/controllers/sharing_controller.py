@@ -27,7 +27,12 @@ from src.schemas.core.sharing_schemas import (
     ShareLinkTableSchema,
     UpdateBoardMemberSchema,
 )
-from src.schemas.shared.base import ErrorCodes, PaginatedResponse, PaginationParams, create_paginated_response
+from src.schemas.shared.base import (
+    ErrorCodes,
+    PaginatedResponse,
+    PaginationParams,
+    create_paginated_response,
+)
 from src.schemas.shared.responses import SuccessResponse
 from src.services.access.access_service import BOARD_ROLE_RANK, BoardAccessService
 from src.services.activity.activity_service import ActivityService

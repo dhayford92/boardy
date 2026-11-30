@@ -80,6 +80,9 @@ def create_app() -> FastAPI:
             logger.exception("Health check: redis unreachable")
             checks["redis"] = "error"
 
+        from src.services.storage.storage_service import storage_service
+        checks["storage"] = "ok" if await storage_service.ping() else "error"
+
         healthy = all(v == "ok" for v in checks.values())
         # 503 when degraded (convention), so compose/CI/load balancers can rely on the status.
         return JSONResponse(

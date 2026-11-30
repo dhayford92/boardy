@@ -59,6 +59,8 @@ def _register_scheduled_jobs() -> None:
                       id="compact_idle_documents", replace_existing=True)
     scheduler.add_job(RealtimeScheduler.purge_deleted_boards, trigger="cron", hour=3, minute=0,
                       id="purge_deleted_boards", replace_existing=True)
+    scheduler.add_job(RealtimeScheduler.purge_pending_assets, trigger="cron", hour=3, minute=30,
+                      id="purge_pending_assets", replace_existing=True)
 
 
 @asynccontextmanager
@@ -88,6 +90,9 @@ async def lifespan(app: FastAPI):
 
     from src.services.realtime.room_manager import room_manager
     room_manager.start()
+
+    from src.services.storage.storage_service import storage_service
+    await storage_service.ensure_bucket()  # never raises; problems surface in /health
 
     yield
 

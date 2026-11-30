@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "boardy",
+      "credentials": [{ "accessKey": "boardy", "secretKey": "boardy-dev-storage-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

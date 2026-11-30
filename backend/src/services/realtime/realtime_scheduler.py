@@ -8,11 +8,14 @@ from datetime import UTC, datetime, timedelta
 from tortoise.expressions import Q
 
 from configs.settings import settings
+from src.apps.core.models.asset_model import AssetModel
 from src.apps.core.models.board_document_model import BoardDocumentUpdateModel
 from src.apps.core.models.board_model import BoardModel
+from src.apps.core.models.core_enum import AssetStatus
 from src.apps.core.models.workspace_model import WorkspaceModel
 from src.services.realtime.document_store import DocumentStore
 from src.services.realtime.room_manager import room_manager
+from src.services.storage.storage_service import storage_service
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +23,20 @@ COMPACT_BATCH = 100
 
 
 class RealtimeScheduler:
+    @staticmethod
+    async def purge_pending_assets() -> None:
+        """Delete uploads that were never completed (presigned URL issued, never verified)."""
+        cutoff = datetime.now(UTC) - timedelta(hours=24)
+        try:
+            stale = await AssetModel.filter(status=AssetStatus.PENDING, created_at__lt=cutoff)
+            for asset in stale:
+                await storage_service.delete(asset.storage_key)  # may not exist: harmless
+                await asset.delete()
+            if stale:
+                logger.info("Purged %d abandoned uploads", len(stale))
+        except Exception:  # noqa: BLE001
+            logger.exception("Pending asset purge failed")
+
     @staticmethod
     async def compact_idle_documents() -> None:
         """Fold leftover update rows into snapshots for boards with no live room (live rooms
@@ -43,9 +60,15 @@ class RealtimeScheduler:
         """Hard-delete boards/workspaces soft-deleted more than BOARD_PURGE_AFTER_DAYS ago.
         FK cascades remove documents, update logs, favourites, members and invites."""
         cutoff = datetime.now(UTC) - timedelta(days=settings.BOARD_PURGE_AFTER_DAYS)
+        doomed = Q(deleted_at__lt=cutoff) | Q(workspace__deleted_at__lt=cutoff)
         try:
-            boards = await BoardModel.filter(
-                Q(deleted_at__lt=cutoff) | Q(workspace__deleted_at__lt=cutoff)).delete()
+            board_ids = await BoardModel.filter(doomed).values_list("id", flat=True)
+            # Storage objects first: the FK cascade only removes rows, not files in the bucket.
+            keys = await AssetModel.filter(board_id__in=board_ids).values_list("storage_key", flat=True) \
+                if board_ids else []
+            for key in keys:
+                await storage_service.delete(key)
+            boards = await BoardModel.filter(id__in=board_ids).delete() if board_ids else 0
             workspaces = await WorkspaceModel.filter(deleted_at__lt=cutoff).delete()
             if boards or workspaces:
                 logger.info("Purged %d boards and %d workspaces", boards, workspaces)
