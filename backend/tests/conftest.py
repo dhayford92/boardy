@@ -30,6 +30,12 @@ os.environ.update({
     "GITHUB_CLIENT_SECRET": "test-github-secret",
     "GOOGLE_CLIENT_ID": "",
     "GOOGLE_CLIENT_SECRET": "",
+    # Object storage: the compose SeaweedFS (or CI's) with a separate test bucket.
+    "BUCKET_ENDPOINT": os.environ.get("BUCKET_ENDPOINT", "http://localhost:8333"),
+    "BUCKET_PUBLIC_ENDPOINT": "",
+    "BUCKET_KEY": os.environ.get("BUCKET_KEY", "boardy"),
+    "BUCKET_SECRET": os.environ.get("BUCKET_SECRET", "boardy-dev-storage-secret"),
+    "BUCKET_NAME": "boardy-test",
 })
 
 import asyncpg  # noqa: E402

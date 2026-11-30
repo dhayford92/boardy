@@ -38,7 +38,8 @@ services:
       - ./infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
     ports: ["${SEAWEED_PORT:-8333}:8333"]
     healthcheck:
-      test: ["CMD", "nc", "-z", "localhost", "8333"]
+      # SeaweedFS binds the container address, not loopback: probe via the hostname.
+      test: ["CMD-SHELL", "nc -z \"$$(hostname)\" 8333"]
       interval: 5s
       timeout: 3s
       retries: 30

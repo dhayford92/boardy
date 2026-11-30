@@ -4,6 +4,7 @@
  *                                        properties (move vs. recolour) merge instead of clobbering
  *   layer_order: Y.Array<layerId>        z-order, back → front
  * Text content is a plain string (last writer wins) in M2; Y.Text is a later upgrade (ADR-014).
+ * M3 adds frames, images and connectors (ADR-015).
  */
 
 export enum LayerType {
@@ -12,6 +13,9 @@ export enum LayerType {
   Path = "path",
   Text = "text",
   Note = "note",
+  Frame = "frame",
+  Image = "image",
+  Connector = "connector",
 }
 
 export interface Point {
@@ -49,7 +53,28 @@ export interface PathLayer extends BaseLayer {
   points: number[][]; // [x, y, pressure] relative to (x, y)
 }
 
-export type Layer = RectangleLayer | EllipseLayer | TextLayer | NoteLayer | PathLayer;
+export interface FrameLayer extends BaseLayer {
+  type: LayerType.Frame;
+  title: string;
+}
+export interface ImageLayer extends BaseLayer {
+  type: LayerType.Image;
+  asset_id: string; // served via /assets/{id} (short-lived presigned redirect)
+}
+/** Arrow between two layers. No own geometry: drawn between the endpoints' current bounds. */
+export interface ConnectorLayer {
+  type: LayerType.Connector;
+  from_id: string;
+  to_id: string;
+  fill: string; // stroke colour (named fill so colour tools treat all layers alike)
+}
+
+/** Layers with a box (everything except connectors). */
+export type BoxLayer = RectangleLayer | EllipseLayer | TextLayer | NoteLayer | PathLayer | FrameLayer | ImageLayer;
+export type Layer = BoxLayer | ConnectorLayer;
+
+export const isBox = (layer: Layer | undefined): layer is BoxLayer =>
+  !!layer && layer.type !== LayerType.Connector;
 
 export interface Camera {
   x: number;
@@ -72,18 +97,20 @@ export enum CanvasMode {
   Inserting,
   Resizing,
   Pencil,
+  Connecting,
 }
 
-export type InsertableLayer = LayerType.Rectangle | LayerType.Ellipse | LayerType.Text | LayerType.Note;
+export type InsertableLayer = LayerType.Rectangle | LayerType.Ellipse | LayerType.Text | LayerType.Note | LayerType.Frame;
 
 export type CanvasState =
   | { mode: CanvasMode.None }
   | { mode: CanvasMode.Pressing; origin: Point }
   | { mode: CanvasMode.SelectionNet; origin: Point; current: Point }
-  | { mode: CanvasMode.Translating; current: Point }
+  | { mode: CanvasMode.Translating; current: Point; ids: string[] } // ids incl. frame contents
   | { mode: CanvasMode.Inserting; layerType: InsertableLayer }
   | { mode: CanvasMode.Resizing; initialBounds: XYWH; corner: Side; initialPoints?: number[][] }
-  | { mode: CanvasMode.Pencil };
+  | { mode: CanvasMode.Pencil }
+  | { mode: CanvasMode.Connecting; fromId: string | null; current: Point | null };
 
 /** Ephemeral per-user state shared through Yjs awareness. `user.id/name` are set by the server. */
 export interface Presence {

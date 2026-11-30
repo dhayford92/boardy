@@ -8,7 +8,7 @@ def test_health_is_green(client):
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "healthy", body
-    assert body["checks"] == {"database": "ok", "redis": "ok"}
+    assert body["checks"] == {"database": "ok", "redis": "ok", "storage": "ok"}
 
 
 def test_request_id_is_echoed(client):

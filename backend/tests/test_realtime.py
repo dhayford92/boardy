@@ -12,8 +12,6 @@ from pycrdt import Doc, Map, create_sync_message, create_update_message, handle_
 from starlette.websockets import WebSocketDisconnect
 
 from configs.settings import settings
-from src.apps.core.models.core_enum import BoardRole
-from src.services.access.access_service import BoardAccessService
 from src.services.realtime import yprotocol
 from src.services.realtime.room_manager import room_manager
 from tests.helpers import BOARDS, INVITES, WORKSPACES, register
@@ -152,18 +150,14 @@ def test_two_clients_sync_and_content_survives_room_close(client, outbox, fast_r
         assert set(c.layers.keys()) == {"rect-1", "note-1"}
 
 
-def test_viewer_updates_are_dropped(client, outbox, fast_rooms, monkeypatch):
+def test_viewer_updates_are_dropped(client, outbox, fast_rooms):
     owner, viewer = register(client), register(client)
     board_id = _board(client, owner)
-    viewer_id = uuid.UUID(viewer["user"]["id"])
-    original = BoardAccessService.effective_role
-    # M3 adds real viewer grants; until then, make one user a viewer of this board.
-    monkeypatch.setattr(BoardAccessService, "effective_role", staticmethod(
-        lambda board, user_id, m: BoardRole.VIEWER if user_id == viewer_id else original(board, user_id, m)))
-    ws_id = client.get(WORKSPACES, headers=owner["headers"]).json()["data"][0]["id"]
-    invite = client.post(f"{WORKSPACES}/{ws_id}/invites", headers=owner["headers"],
-                         json={"emails": [viewer["user"]["email"]]}).json()[0]
-    client.post(f"{INVITES}/{invite['invite_url'].rsplit('/', 1)[1]}/accept", headers=viewer["headers"])
+    # A real board-level viewer: a guest who joined through a viewer share link (M3).
+    link = client.post(f"{BOARDS}/{board_id}/share-links", headers=owner["headers"],
+                       json={"role": "viewer"}).json()
+    client.post(f"/core/api/v1/client/share-links/{link['url'].rsplit('/', 1)[1]}/join",
+                headers=viewer["headers"])
 
     assert _ticket(client, viewer["headers"], board_id)["role"] == "viewer"
     with _connect(client, owner["headers"], board_id) as ws_o:

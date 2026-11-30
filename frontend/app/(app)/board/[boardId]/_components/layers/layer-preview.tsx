@@ -2,22 +2,23 @@
 import { memo, useEffect, useRef } from "react";
 import { getStroke } from "perfect-freehand";
 import { useLayer } from "@/hooks/use-board-store";
-import { contrastText, svgPathFromStroke } from "@/lib/board/geometry";
+import { connectorEnds, contrastText, svgPathFromStroke } from "@/lib/board/geometry";
 import type { BoardStore } from "@/lib/board/store";
-import { LayerType, type Layer } from "@/types/canvas";
+import { LayerType, isBox, type ConnectorLayer, type Layer } from "@/types/canvas";
 
 interface LayerPreviewProps {
   id: string;
   store: BoardStore;
   outline?: string; // a peer's colour when they have it selected
   editing: boolean;
+  selected: boolean; // connectors draw thicker when selected (boxes get the selection box)
   onPointerDown: (e: React.PointerEvent, id: string) => void;
   onTextChange: (id: string, value: string) => void;
   onEditEnd: () => void;
 }
 
 /** One layer. memo + per-id store subscription: only changed layers re-render. */
-export const LayerPreview = memo(function LayerPreview({ id, store, outline, editing, onPointerDown, onTextChange, onEditEnd }: LayerPreviewProps) {
+export const LayerPreview = memo(function LayerPreview({ id, store, outline, editing, selected, onPointerDown, onTextChange, onEditEnd }: LayerPreviewProps) {
   const layer = useLayer(store, id);
   if (!layer) return null;
   const common = {
@@ -44,8 +45,131 @@ export const LayerPreview = memo(function LayerPreview({ id, store, outline, edi
     case LayerType.Text:
     case LayerType.Note:
       return <TextShape layer={layer} editing={editing} common={common} onChange={(v) => onTextChange(id, v)} onEditEnd={onEditEnd} />;
+    case LayerType.Frame:
+      return (
+        <g {...common}>
+          <rect x={layer.x} y={layer.y} width={layer.width} height={layer.height} rx={4} fill={layer.fill} stroke="#a3a3a3" strokeWidth={1} />
+          <EditableLabel
+            x={layer.x}
+            y={layer.y - 26}
+            width={layer.width}
+            value={layer.title}
+            editing={editing}
+            onChange={(v) => onTextChange(id, v)}
+            onEditEnd={onEditEnd}
+          />
+        </g>
+      );
+    case LayerType.Image:
+      return (
+        <image
+          {...common}
+          href={`/assets/${layer.asset_id}`}
+          x={layer.x}
+          y={layer.y}
+          width={layer.width}
+          height={layer.height}
+          preserveAspectRatio="none"
+        />
+      );
+    case LayerType.Connector:
+      return <ConnectorShape id={id} layer={layer} store={store} selected={selected} common={common} />;
   }
 });
+
+/** Arrow between the current bounds of two layers; redraws when either endpoint moves. */
+function ConnectorShape({
+  id,
+  layer,
+  store,
+  selected,
+  common,
+}: {
+  id: string;
+  layer: ConnectorLayer;
+  store: BoardStore;
+  selected: boolean;
+  common: { onPointerDown: (e: React.PointerEvent) => void; style?: React.CSSProperties };
+}) {
+  const from = useLayer(store, layer.from_id);
+  const to = useLayer(store, layer.to_id);
+  if (!isBox(from) || !isBox(to)) return null; // endpoint deleted by someone else, mid-sync
+  const { x1, y1, x2, y2 } = connectorEnds(from, to);
+  const markerId = `arrow-${id}`; // unique per connector: no duplicate DOM ids
+  return (
+    <g onPointerDown={common.onPointerDown}>
+      <defs>
+        <marker id={markerId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M 0 0 L 10 5 L 0 10 z" fill={layer.fill} />
+        </marker>
+      </defs>
+      {/* wide transparent stroke = comfortable hit area for a thin line */}
+      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={14} />
+      <line
+        x1={x1}
+        y1={y1}
+        x2={x2}
+        y2={y2}
+        stroke={layer.fill}
+        strokeWidth={selected ? 4 : 2}
+        markerEnd={`url(#${markerId})`}
+        style={common.style}
+      />
+    </g>
+  );
+}
+
+/** Single-line editable label (frame titles). Same caret-safe pattern as TextShape. */
+function EditableLabel({
+  x,
+  y,
+  width,
+  value,
+  editing,
+  onChange,
+  onEditEnd,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  value: string;
+  editing: boolean;
+  onChange: (value: string) => void;
+  onEditEnd: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ref.current && !editing && ref.current.innerText !== value) ref.current.innerText = value;
+  }, [value, editing]);
+  useEffect(() => {
+    if (editing && ref.current) {
+      ref.current.focus();
+      document.getSelection()?.selectAllChildren(ref.current);
+    }
+  }, [editing]);
+  return (
+    <foreignObject x={x} y={y} width={width} height={24}>
+      <div
+        ref={ref}
+        role="textbox"
+        aria-label="Frame title"
+        contentEditable={editing}
+        suppressContentEditableWarning
+        onInput={(e) => onChange(e.currentTarget.innerText.replace(/\s+/g, " ").slice(0, 80))}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Escape" || e.key === "Enter") {
+            e.preventDefault(); // single line
+            e.currentTarget.blur();
+            onEditEnd();
+          }
+        }}
+        className="truncate text-sm font-medium text-neutral-600 outline-none dark:text-neutral-300"
+        style={{ whiteSpace: "nowrap", cursor: editing ? "text" : "default" }}
+      />
+    </foreignObject>
+  );
+}
 
 function PathShape({ layer, ...rest }: { layer: Extract<Layer, { type: LayerType.Path }> } & React.SVGProps<SVGPathElement>) {
   const d = svgPathFromStroke(getStroke(layer.points, { size: 12, thinning: 0.5, smoothing: 0.5, streamline: 0.5 }));

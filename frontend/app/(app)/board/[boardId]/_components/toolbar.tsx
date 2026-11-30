@@ -1,5 +1,18 @@
 "use client";
-import { CircleIcon, MousePointer2Icon, PencilIcon, Redo2Icon, SquareIcon, StickyNoteIcon, TypeIcon, Undo2Icon } from "lucide-react";
+import {
+  CircleIcon,
+  FrameIcon,
+  ImageIcon,
+  LoaderIcon,
+  MousePointer2Icon,
+  MoveUpRightIcon,
+  PencilIcon,
+  Redo2Icon,
+  SquareIcon,
+  StickyNoteIcon,
+  TypeIcon,
+  Undo2Icon,
+} from "lucide-react";
 import { CanvasMode, LayerType, type CanvasState, type InsertableLayer } from "@/types/canvas";
 import ToolButton from "./tool-button";
 
@@ -11,6 +24,8 @@ interface ToolbarProps {
   canUndo: boolean;
   canRedo: boolean;
   readOnly?: boolean;
+  uploading?: boolean;
+  onImage: () => void;
 }
 
 const INSERT_TOOLS: { label: string; icon: typeof TypeIcon; type: InsertableLayer }[] = [
@@ -18,11 +33,12 @@ const INSERT_TOOLS: { label: string; icon: typeof TypeIcon; type: InsertableLaye
   { label: "Sticky note", icon: StickyNoteIcon, type: LayerType.Note },
   { label: "Rectangle", icon: SquareIcon, type: LayerType.Rectangle },
   { label: "Ellipse", icon: CircleIcon, type: LayerType.Ellipse },
+  { label: "Frame", icon: FrameIcon, type: LayerType.Frame },
 ];
 
 const SELECT_MODES = new Set([CanvasMode.None, CanvasMode.Translating, CanvasMode.SelectionNet, CanvasMode.Pressing, CanvasMode.Resizing]);
 
-export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUndo, canRedo, readOnly = false }: ToolbarProps) {
+export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUndo, canRedo, readOnly = false, uploading = false, onImage }: ToolbarProps) {
   return (
     <div className="absolute top-1/2 left-2 flex -translate-y-1/2 flex-col gap-y-4">
       <div className="bg-background flex flex-col items-center gap-y-1 rounded-md p-1.5 shadow-md">
@@ -49,6 +65,19 @@ export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUn
           onClick={() => setCanvasState({ mode: CanvasMode.Pencil })}
           isActive={canvasState.mode === CanvasMode.Pencil}
         />
+        <ToolButton
+          label="Connector"
+          icon={MoveUpRightIcon}
+          isDisabled={readOnly}
+          onClick={() => setCanvasState({ mode: CanvasMode.Connecting, fromId: null, current: null })}
+          isActive={canvasState.mode === CanvasMode.Connecting}
+        />
+        <ToolButton
+          label={uploading ? "Uploading image…" : "Image"}
+          icon={uploading ? LoaderIcon : ImageIcon}
+          isDisabled={readOnly || uploading}
+          onClick={onImage}
+        />
       </div>
       <div className="bg-background flex flex-col items-center rounded-md p-1.5 shadow-md">
         <ToolButton label="Undo (Ctrl+Z)" icon={Undo2Icon} onClick={undo} isDisabled={!canUndo} />
@@ -59,5 +88,5 @@ export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUn
 }
 
 export function ToolbarSkeleton() {
-  return <div className="bg-background absolute top-1/2 left-2 h-[360px] w-[52px] -translate-y-1/2 rounded-md shadow-md" />;
+  return <div className="bg-background absolute top-1/2 left-2 h-[440px] w-[52px] -translate-y-1/2 rounded-md shadow-md" />;
 }

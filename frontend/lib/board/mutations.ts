@@ -3,7 +3,7 @@
  * (so Y.UndoManager tracks only *our* edits: per-user undo).
  */
 import * as Y from "yjs";
-import { LayerType, type InsertableLayer, type Layer, type Point, type XYWH } from "@/types/canvas";
+import { LayerType, type BoxLayer, type InsertableLayer, type Layer, type Point, type XYWH } from "@/types/canvas";
 import { LOCAL_ORIGIN, layerOrder, layersMap } from "./store";
 
 const MAX_LAYERS = 5000; // keep the SVG renderer usable (docs section 13)
@@ -20,12 +20,28 @@ export function insertLayer(doc: Y.Doc, layer: Layer): string | null {
   const id = crypto.randomUUID();
   doc.transact(() => {
     layers.set(id, toYMap(layer));
-    layerOrder(doc).push([id]);
+    if (layer.type === LayerType.Frame) layerOrder(doc).insert(0, [id]); // frames sit behind content
+    else layerOrder(doc).push([id]);
   }, LOCAL_ORIGIN);
   return id;
 }
 
-export function newLayer(type: InsertableLayer, at: Point, fill: string): Layer {
+/** Arrow from one layer to another (endpoints are layer ids; geometry is derived). */
+export function insertConnector(doc: Y.Doc, fromId: string, toId: string, fill: string): string | null {
+  if (fromId === toId) return null;
+  return insertLayer(doc, { type: LayerType.Connector, from_id: fromId, to_id: toId, fill });
+}
+
+/** Image layer for a verified asset, centred on `at`, scaled to fit within `maxSide`. */
+export function imageLayer(assetId: string, at: Point, width: number, height: number, maxSide = 400): Layer {
+  const scale = Math.min(1, maxSide / Math.max(width, height));
+  const w = Math.round(width * scale);
+  const h = Math.round(height * scale);
+  return { type: LayerType.Image, asset_id: assetId, x: at.x - w / 2, y: at.y - h / 2, width: w, height: h, fill: "#ffffff" };
+}
+
+export function newLayer(type: InsertableLayer, at: Point, fill: string): BoxLayer {
+  if (type === LayerType.Frame) return { type, x: at.x, y: at.y, width: 480, height: 320, fill: "#ffffff", title: "Frame" };
   const size =
     type === LayerType.Text ? { width: 160, height: 48 } : type === LayerType.Note ? { width: 160, height: 160 } : { width: 120, height: 120 };
   const base = { x: at.x, y: at.y, ...size, fill };
@@ -44,7 +60,7 @@ export function translateLayers(doc: Y.Doc, ids: string[], dx: number, dy: numbe
   doc.transact(() => {
     for (const id of ids) {
       const layer = layers.get(id);
-      if (!layer) continue;
+      if (!layer || layer.get("type") === LayerType.Connector) continue; // follows its endpoints
       layer.set("x", (layer.get("x") as number) + dx);
       layer.set("y", (layer.get("y") as number) + dy);
     }
@@ -60,10 +76,16 @@ export function deleteLayers(doc: Y.Doc, ids: string[]) {
   const layers = layersMap(doc);
   const order = layerOrder(doc);
   const remove = new Set(ids);
+  // Connectors attached to a deleted layer would point at nothing: delete them too.
+  layers.forEach((layer, id) => {
+    if (layer.get("type") === LayerType.Connector && (remove.has(layer.get("from_id") as string) || remove.has(layer.get("to_id") as string))) {
+      remove.add(id);
+    }
+  });
   doc.transact(() => {
     // delete from the end so indices stay valid
     for (let i = order.length - 1; i >= 0; i--) if (remove.has(order.get(i))) order.delete(i, 1);
-    ids.forEach((id) => layers.delete(id));
+    remove.forEach((id) => layers.delete(id));
   }, LOCAL_ORIGIN);
 }
 
@@ -82,7 +104,7 @@ export function reorderLayers(doc: Y.Doc, ids: string[], to: "front" | "back") {
 }
 
 /** Bounding box of a pencil stroke → a path layer with points relative to its origin. */
-export function pathFromPoints(points: number[][], fill: string): Layer | null {
+export function pathFromPoints(points: number[][], fill: string): BoxLayer | null {
   if (points.length < 2) return null;
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);

@@ -41,6 +41,15 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
+      # S3-compatible storage for the asset tests. Not a `services:` entry: those can't pass
+      # the `server -s3 ...` command SeaweedFS needs.
+      - name: Start SeaweedFS
+        run: |
+          docker run -d --name seaweedfs -p 8333:8333 \
+            -v "${{ github.workspace }}/infra/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro" \
+            chrislusf/seaweedfs:3.80 server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
+          for i in $(seq 1 60); do curl -s -o /dev/null http://localhost:8333/ && exit 0; sleep 1; done
+          docker logs seaweedfs; exit 1
       - run: aerich upgrade
       - name: Models and migrations are in sync
         run: |

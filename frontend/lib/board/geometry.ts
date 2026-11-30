@@ -1,5 +1,5 @@
-import type { Camera, Layer, Point, XYWH } from "@/types/canvas";
-import { Side } from "@/types/canvas";
+import type { BoxLayer, Camera, Layer, Point, XYWH } from "@/types/canvas";
+import { LayerType, Side, isBox } from "@/types/canvas";
 
 export const PALETTE = ["#fbbf24", "#f87171", "#4ade80", "#60a5fa", "#c084fc", "#f472b6", "#1f2937", "#ffffff"];
 
@@ -29,7 +29,7 @@ export function resizeBounds(initial: XYWH, corner: Side, point: Point): XYWH {
   return result;
 }
 
-export function boundsOf(layers: Layer[]): XYWH | null {
+export function boundsOf(layers: XYWH[]): XYWH | null {
   if (layers.length === 0) return null;
   const left = Math.min(...layers.map((l) => l.x));
   const top = Math.min(...layers.map((l) => l.y));
@@ -43,7 +43,7 @@ export function intersecting(order: string[], layers: Map<string, Layer>, a: Poi
   return order.filter((id) => {
     const l = layers.get(id);
     return (
-      l &&
+      isBox(l) &&
       rect.x + rect.width > l.x &&
       rect.x < l.x + l.width &&
       rect.y + rect.height > l.y &&
@@ -83,4 +83,66 @@ export function colorForUser(id: string): string {
   let h = 0;
   for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return CURSOR_COLORS[h % CURSOR_COLORS.length];
+}
+
+const contains = (b: XYWH, p: Point) => p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
+
+/** Topmost box layer under a point (connectors have no area to hit). */
+export function hitTest(order: string[], layers: Map<string, Layer>, p: Point): string | undefined {
+  for (let i = order.length - 1; i >= 0; i--) {
+    const l = layers.get(order[i]);
+    if (isBox(l) && contains(l, p)) return order[i];
+  }
+  return undefined;
+}
+
+/** Where the centre-to-centre line between two boxes leaves each box (so arrows touch edges). */
+export function connectorEnds(from: XYWH, to: XYWH): { x1: number; y1: number; x2: number; y2: number } {
+  const c1 = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+  const c2 = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
+  const edge = (b: XYWH, c: Point, dx: number, dy: number) => {
+    const t = Math.min(
+      dx ? b.width / 2 / Math.abs(dx) : Number.POSITIVE_INFINITY,
+      dy ? b.height / 2 / Math.abs(dy) : Number.POSITIVE_INFINITY,
+    );
+    return Number.isFinite(t) ? { x: c.x + dx * t, y: c.y + dy * t } : c;
+  };
+  const dx = c2.x - c1.x;
+  const dy = c2.y - c1.y;
+  const a = edge(from, c1, dx, dy);
+  const b = edge(to, c2, -dx, -dy);
+  return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+}
+
+/** Box layers fully inside a frame: they travel with it when it moves. */
+export function frameContents(frame: BoxLayer, frameId: string, order: string[], layers: Map<string, Layer>): string[] {
+  return order.filter((id) => {
+    const l = layers.get(id);
+    return (
+      id !== frameId &&
+      isBox(l) &&
+      l.x >= frame.x &&
+      l.y >= frame.y &&
+      l.x + l.width <= frame.x + frame.width &&
+      l.y + l.height <= frame.y + frame.height
+    );
+  });
+}
+
+/** Bounding box of a selection: boxes as-is, connectors via their current endpoints. */
+export function selectionBounds(ids: string[], layers: Map<string, Layer>): XYWH | null {
+  const boxes: XYWH[] = [];
+  for (const id of ids) {
+    const l = layers.get(id);
+    if (isBox(l)) boxes.push(l);
+    else if (l?.type === LayerType.Connector) {
+      const from = layers.get(l.from_id);
+      const to = layers.get(l.to_id);
+      if (isBox(from) && isBox(to)) {
+        const { x1, y1, x2, y2 } = connectorEnds(from, to);
+        boxes.push({ x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) });
+      }
+    }
+  }
+  return boundsOf(boxes);
 }

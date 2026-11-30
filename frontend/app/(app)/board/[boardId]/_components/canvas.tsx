@@ -7,15 +7,20 @@ import { useLayerIds, useLayers, usePeers, useUndoState } from "@/hooks/use-boar
 import { useProfile } from "@/hooks/use-workspaces";
 import {
   PALETTE,
-  boundsOf,
   colorForUser,
+  frameContents,
+  hitTest,
   intersecting,
   pointerToCanvas,
   resizeBounds,
+  selectionBounds as computeSelectionBounds,
   svgPathFromStroke,
 } from "@/lib/board/geometry";
+import { uploadImage } from "@/lib/board/upload";
 import {
   deleteLayers,
+  imageLayer,
+  insertConnector,
   insertLayer,
   newLayer,
   pathFromPoints,
@@ -25,7 +30,8 @@ import {
   updateLayer,
 } from "@/lib/board/mutations";
 import type { BoardDetail } from "@/lib/models";
-import { CanvasMode, LayerType, type Camera, type CanvasState, type Point, type Side, type XYWH } from "@/types/canvas";
+import { toast } from "sonner";
+import { CanvasMode, LayerType, isBox, type Camera, type CanvasState, type Point, type Side, type XYWH } from "@/types/canvas";
 import Info from "./info";
 import { LayerPreview } from "./layers/layer-preview";
 import { CursorsPresence, Participants } from "./presence";
@@ -36,6 +42,7 @@ import Toolbar from "./toolbar";
 const CURSOR_THROTTLE_MS = 32;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
+const CONNECTOR_COLOR = "#1f2937";
 
 /** Realtime board canvas. Key this component by board id (one Yjs doc per mount). */
 export default function Canvas({ board }: { board: BoardDetail }) {
@@ -59,10 +66,11 @@ export default function Canvas({ board }: { board: BoardDetail }) {
 
   // Layers deleted by someone else drop out of our selection automatically.
   const selection = useMemo(() => selected.filter((id) => layers.has(id)), [selected, layers]);
-  const selectionBounds = useMemo(
-    () => boundsOf(selection.map((id) => layers.get(id)!).filter(Boolean)),
-    [selection, layers],
-  );
+  const selectionSet = useMemo(() => new Set(selection), [selection]);
+  const selectionBounds = useMemo(() => computeSelectionBounds(selection, layers), [selection, layers]);
+  const singleBox = selection.length === 1 && isBox(layers.get(selection[0]));
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
 
   // ==== presence ===========================================================
   useEffect(() => {
@@ -170,6 +178,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       if (!readOnly) setPencilDraft([[point.x, point.y, e.pressure || 0.5]]);
       return;
     }
+    if (canvasState.mode === CanvasMode.Connecting) return; // connectors start on a shape
     if (!e.shiftKey) setSelected([]);
     setCanvasState({ mode: CanvasMode.Pressing, origin: point });
   };
@@ -182,10 +191,23 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       svgRef.current?.setPointerCapture(e.pointerId);
       undoManager.stopCapturing();
       setEditingId(null);
-      setSelected((prev) => (prev.includes(id) ? prev : e.shiftKey ? [...prev, id] : [id]));
-      if (!readOnly) setCanvasState({ mode: CanvasMode.Translating, current: pointerToCanvas(e, camera) });
+      const point = pointerToCanvas(e, camera);
+      if (canvasState.mode === CanvasMode.Connecting) {
+        if (!readOnly && isBox(layers.get(id))) setCanvasState({ mode: CanvasMode.Connecting, fromId: id, current: point });
+        return;
+      }
+      const next = selection.includes(id) ? selection : e.shiftKey ? [...selection, id] : [id];
+      setSelected(next);
+      if (readOnly) return;
+      // Frames carry the layers fully inside them (decided once, at drag start).
+      const moving = new Set(next);
+      for (const sid of next) {
+        const l = layers.get(sid);
+        if (l?.type === LayerType.Frame) frameContents(l, sid, layerIds, layers).forEach((c) => moving.add(c));
+      }
+      setCanvasState({ mode: CanvasMode.Translating, current: point, ids: [...moving] });
     },
-    [camera, canvasState.mode, editingId, readOnly, undoManager],
+    [camera, canvasState.mode, editingId, layerIds, layers, readOnly, selection, undoManager],
   );
 
   const onResizeStart = useCallback(
@@ -193,6 +215,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       if (readOnly) return;
       undoManager.stopCapturing();
       const layer = layers.get(selection[0]);
+      if (!isBox(layer)) return;
       setCanvasState({
         mode: CanvasMode.Resizing,
         initialBounds,
@@ -217,8 +240,8 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         setSelected(intersecting(layerIds, layers, canvasState.origin, point));
         break;
       case CanvasMode.Translating:
-        translateLayers(doc, selection, point.x - canvasState.current.x, point.y - canvasState.current.y);
-        setCanvasState({ mode: CanvasMode.Translating, current: point });
+        translateLayers(doc, canvasState.ids, point.x - canvasState.current.x, point.y - canvasState.current.y);
+        setCanvasState({ ...canvasState, current: point });
         break;
       case CanvasMode.Resizing: {
         const next = resizeBounds(canvasState.initialBounds, canvasState.corner, point);
@@ -234,10 +257,20 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       case CanvasMode.Pencil:
         if (pencilDraft && e.buttons === 1) setPencilDraft([...pencilDraft, [point.x, point.y, e.pressure || 0.5]]);
         break;
+      case CanvasMode.Connecting:
+        if (canvasState.fromId) setCanvasState({ ...canvasState, current: point });
+        break;
     }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: React.PointerEvent) => {
+    if (canvasState.mode === CanvasMode.Connecting) {
+      const target = hitTest(layerIds, layers, pointerToCanvas(e, camera));
+      const from = canvasState.fromId;
+      if (from && target && target !== from) discrete(() => insertConnector(doc, from, target, CONNECTOR_COLOR));
+      setCanvasState({ mode: CanvasMode.Connecting, fromId: null, current: null }); // keep the tool
+      return;
+    }
     if (canvasState.mode === CanvasMode.Pencil) {
       if (pencilDraft) {
         const layer = pathFromPoints(pencilDraft, fill === "#ffffff" ? "#1f2937" : fill);
@@ -253,7 +286,8 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   const onDoubleClick = useCallback(
     (id: string) => {
       const layer = layers.get(id);
-      if (readOnly || !layer || (layer.type !== LayerType.Text && layer.type !== LayerType.Note)) return;
+      const editable = layer?.type === LayerType.Text || layer?.type === LayerType.Note || layer?.type === LayerType.Frame;
+      if (readOnly || !editable) return;
       undoManager.stopCapturing(); // the editing session becomes one undo step
       setSelected([id]);
       setEditingId(id);
@@ -262,24 +296,47 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   );
 
   // Pointer capture on the <svg> retargets click/dblclick to the svg itself, so a layer's own
-  // onDoubleClick never fires: hit-test the topmost text/note under the pointer instead.
+  // onDoubleClick never fires: hit-test the topmost layer under the pointer instead.
   const onSvgDoubleClick = (e: React.MouseEvent) => {
-    const p = pointerToCanvas(e, camera);
-    const hit = [...layerIds].reverse().find((id) => {
-      const l = layers.get(id);
-      return l && p.x >= l.x && p.x <= l.x + l.width && p.y >= l.y && p.y <= l.y + l.height;
-    });
+    const hit = hitTest(layerIds, layers, pointerToCanvas(e, camera));
     if (hit) onDoubleClick(hit);
   };
 
-  const onTextChange = useCallback((id: string, value: string) => updateLayer(doc, id, { value }), [doc]);
+  // Text/notes edit `value`; frames edit their `title`.
+  const onTextChange = useCallback(
+    (id: string, text: string) =>
+      updateLayer(doc, id, layers.get(id)?.type === LayerType.Frame ? { title: text } : { value: text }),
+    [doc, layers],
+  );
+
+  const onImageChosen = async (file: File | undefined) => {
+    if (!file || readOnly) return;
+    setUploading(true);
+    try {
+      const { assetId, width, height } = await uploadImage(board.id, file);
+      const center = pointerToCanvas({ clientX: window.innerWidth / 2, clientY: window.innerHeight / 2 }, camera);
+      let id: string | null = null;
+      discrete(() => (id = insertLayer(doc, imageLayer(assetId, center, width, height))));
+      if (id) setSelected([id]);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = ""; // allow re-choosing the same file
+    }
+  };
   const endEditing = useCallback(() => {
     undoManager.stopCapturing();
     setEditingId(null);
   }, [undoManager]);
 
   const cursor =
-    canvasState.mode === CanvasMode.Pencil || canvasState.mode === CanvasMode.Inserting ? "crosshair" : "default";
+    canvasState.mode === CanvasMode.Pencil || canvasState.mode === CanvasMode.Inserting || canvasState.mode === CanvasMode.Connecting
+      ? "crosshair"
+      : "default";
+  const connectDraft =
+    canvasState.mode === CanvasMode.Connecting && canvasState.fromId && canvasState.current ? canvasState : null;
+  const draftFrom = connectDraft ? layers.get(connectDraft.fromId!) : undefined;
 
   return (
     <main className="relative h-screen w-full touch-none overflow-hidden bg-neutral-100 select-none dark:bg-neutral-900">
@@ -293,6 +350,17 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         undo={undo}
         redo={redo}
         readOnly={readOnly}
+        uploading={uploading}
+        onImage={() => fileInputRef.current?.click()}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        className="hidden"
+        aria-hidden
+        tabIndex={-1}
+        onChange={(e) => onImageChosen(e.target.files?.[0])}
       />
       {selectionBounds && !readOnly && canvasState.mode === CanvasMode.None && !editingId && (
         <SelectionTools
@@ -328,6 +396,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
               store={store}
               outline={peerOutlines.get(id)}
               editing={editingId === id}
+              selected={selectionSet.has(id)}
               onPointerDown={onLayerPointerDown}
               onTextChange={onTextChange}
               onEditEnd={endEditing}
@@ -337,7 +406,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
             <SelectionBox
               bounds={selectionBounds}
               zoom={camera.zoom}
-              showHandles={selection.length === 1 && !readOnly}
+              showHandles={singleBox && !readOnly}
               onResizeStart={onResizeStart}
             />
           )}
@@ -353,6 +422,18 @@ export default function Canvas({ board }: { board: BoardDetail }) {
           )}
           {pencilDraft && pencilDraft.length > 1 && (
             <path d={svgPathFromStroke(getStroke(pencilDraft, { size: 12, thinning: 0.5, smoothing: 0.5, streamline: 0.5 }))} fill={fill === "#ffffff" ? "#1f2937" : fill} />
+          )}
+          {connectDraft && isBox(draftFrom) && (
+            <line
+              className="pointer-events-none"
+              x1={draftFrom.x + draftFrom.width / 2}
+              y1={draftFrom.y + draftFrom.height / 2}
+              x2={connectDraft.current!.x}
+              y2={connectDraft.current!.y}
+              stroke={CONNECTOR_COLOR}
+              strokeWidth={2 / camera.zoom}
+              strokeDasharray={`${6 / camera.zoom} ${4 / camera.zoom}`}
+            />
           )}
           <CursorsPresence peers={peers} camera={camera} />
         </g>
