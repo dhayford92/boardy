@@ -20,6 +20,7 @@
   - Server-side role enforcement: non-editors' STEP2/UPDATE messages are dropped.
   - Room eviction re-checks for connections under the load lock before dropping a room, so a
     join during compaction isn't orphaned.
+  - `websockets` is a required backend dependency: plain uvicorn can't upgrade WebSockets.
   - pycrdt's `Encoder.write_var_string` prefixes the character count, not the UTF-8 byte length,
     so awareness strings are framed manually (a non-ASCII name would corrupt frames). Worth
     reporting upstream.

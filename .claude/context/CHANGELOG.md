@@ -15,6 +15,10 @@
 - Settings: `PUBLIC_API_URL`, `REALTIME_*`, `BOARD_PURGE_AFTER_DAYS`. Rate limit `REALTIME_TICKET`.
 - Tests: 12 realtime tests (pycrdt clients over the real WS endpoint); suite 50 tests, about 20 s,
   stable over 3 runs.
+- Added `websockets==17.4`: plain uvicorn has no WebSocket implementation and rejected every
+  upgrade in the container (the test client doesn't use uvicorn, so tests can't see it; a guard
+  test now checks it). Verified with real sockets against the container: live sync between two
+  clients, replayed ticket → 4401.
 
 ## 2026-11-30 (M1b: frontend on our API)
 - Frontend rebuilt on Next 16.4 / React 19.3 / Tailwind v4 / shadcn new-york-stone / pnpm, in

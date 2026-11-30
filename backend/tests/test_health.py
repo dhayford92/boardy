@@ -19,3 +19,11 @@ def test_request_id_is_echoed(client):
 def test_public_config_lists_enabled_providers(client):
     body = client.get("/utils/api/v1/client/config").json()
     assert body == {"oauth_providers": ["github"], "email_verification_required": False}
+
+
+def test_uvicorn_has_a_websocket_implementation():
+    # Starlette's TestClient doesn't need one, so the realtime tests can't catch this: without
+    # `websockets`/`wsproto` installed, real uvicorn rejects every WS upgrade.
+    import importlib.util
+
+    assert importlib.util.find_spec("websockets") or importlib.util.find_spec("wsproto")
