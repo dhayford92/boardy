@@ -4,6 +4,25 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-11-30 (M1a: backend accounts, workspaces, boards)
+- Models + migration `1_…_m1_users_workspaces_boards`: users, oauth_accounts, workspaces,
+  workspace_members, workspace_invites, boards, board_favorites; `pg_trgm` + title trigram
+  index matching Tortoise's `icontains` SQL (verified with EXPLAIN). The generated
+  `downgrade` order was fixed by hand.
+- Endpoints (see API.md): auth (register/login/refresh/logout, verify email, forgot/reset,
+  GitHub/Google OAuth), profile (get/update/password/delete), workspaces, members, invites,
+  boards (list/search/favourites, CRUD, duplicate), public config.
+- Services: `access` (workspace/board authorization), `oauth`, `workspace`; pluggable email
+  (`MAIL_BACKEND=console|smtp|resend`, aiosmtplib) with templates for verification, reset and
+  invite; `generators.py` (secrets-based tokens/slugs).
+- Security fixes over the scaffold: session cutoff for sign-out-everywhere; bcrypt off the
+  event loop, configurable rounds, and a 72-byte limit; timing-safe login for unknown or
+  OAuth-only users.
+- Compose: backend sends mail to Mailpit over SMTP; optional OAuth env passthrough. CI: a
+  model/migration drift check.
+- Tests: 38 API tests against real Postgres/Redis (fresh `<db>_test` built from the
+  migrations), about 22 s.
+
 ## 2026-11-30 (M0 foundation)
 - Monorepo: the prototype moved to `frontend/` (`git mv`, history kept); FastAPI backend in
   `backend/`.

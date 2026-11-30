@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     JWT_AUDIENCE: str = Field(default="boardy-web")
     ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=60, description="Access token TTL (min)")
     REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=30, description="Refresh token TTL (days)")
+    BCRYPT_ROUNDS: int = Field(default=12, ge=4, le=15,
+                               description="bcrypt cost; >=10 enforced when DEBUG=false")
 
     # ── Frontend ─────────────────────────────────────────────────────────────
     FRONTEND_BASE_URL: str = Field(default="http://localhost:3000")
@@ -110,6 +112,13 @@ class Settings(BaseSettings):
         if not self.DEBUG and self.MAIL_BACKEND == "console":
             raise ValueError("MAIL_BACKEND=console is for development only; use smtp or resend "
                              "when DEBUG=false.")
+        return self
+
+    @model_validator(mode="after")
+    def _strong_bcrypt_in_production(self) -> "Settings":
+        # Low costs exist only to keep the test suite fast.
+        if not self.DEBUG and self.BCRYPT_ROUNDS < 10:
+            raise ValueError("BCRYPT_ROUNDS must be at least 10 when DEBUG=false.")
         return self
 
     # ── Computed properties ──────────────────────────────────────────────────

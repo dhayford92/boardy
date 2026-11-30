@@ -123,7 +123,7 @@ from the conventions, plus **fixed-enum** membership roles checked in a shared
 - **External services** (all of them self-hostable, all in compose):
   - PostgreSQL 16 (+ `pg_trgm`)
   - Redis 7 (token denylist, rate limits, single-use tickets)
-  - S3-compatible storage (DO Spaces / S3 / R2 in prod; dev store to be chosen in M3, see Q11)
+  - S3-compatible storage (DO Spaces / S3 / R2 in prod; SeaweedFS in dev (ADR-010))
   - Email: SMTP (Mailpit in dev) or Resend, selected by `MAIL_BACKEND` (ADR-008)
   - OAuth: GitHub and Google (optional; disabled when no client ID is set)
 
@@ -269,7 +269,7 @@ They come from the abstract `TimestampedModel` base (`src/libs/base_model.py`, A
 
 | Table | Key columns | Relations | Indexes / constraints |
 |-------|-------------|-----------|------------------------|
-| `users` | email, full_name, avatar_asset_id?, password_hash? (null for OAuth-only), is_email_verified, status (`active`/`blocked`), last_login_at | — | unique(email) (stored lower-cased) |
+| `users` | email, full_name, avatar_url? (OAuth; uploads M3), password_hash? (null for OAuth-only), is_email_verified, status (`active`/`blocked`), last_login_at | — | unique(email) (stored lower-cased) |
 | `oauth_accounts` | provider (`github`/`google`), provider_account_id, email | user → `oauth_accounts` | unique(provider, provider_account_id) |
 | `workspaces` | name, slug, is_personal | created_by → `created_workspaces` | unique(slug) |
 | `workspace_members` | role (`owner`/`admin`/`member`) | workspace → `members`, user → `workspace_memberships` | unique(workspace, user); index(user) |
@@ -363,7 +363,7 @@ All three run in **exactly one process** (see §15).
 | Provider | Purpose | Secrets (env) | Critical path? | Failure handling |
 |----------|---------|---------------|----------------|------------------|
 | SMTP / Resend | verification, reset, invites | `MAIL_BACKEND`, `SMTP_*` or `MAIL_API_KEY` | no (BackgroundTasks) | log + swallow; invite links are also shown in the UI for copying |
-| S3-compatible (Spaces/S3/R2; dev store per Q11) | images, thumbnails, avatars | `BUCKET_ENDPOINT`, `BUCKET_KEY`, `BUCKET_SECRET`, `BUCKET_NAME`, `BUCKET_REGION` | yes, for images | 503 + `STORAGE_UNAVAILABLE`; the canvas shows a broken-image placeholder |
+| S3-compatible (SeaweedFS dev; Spaces/S3/R2) | images, thumbnails, avatars | `BUCKET_ENDPOINT`, `BUCKET_KEY`, `BUCKET_SECRET`, `BUCKET_NAME`, `BUCKET_REGION` | yes, for images | 503 + `STORAGE_UNAVAILABLE`; the canvas shows a broken-image placeholder |
 | GitHub OAuth | sign-in | `GITHUB_CLIENT_ID/SECRET` | no (optional) | 502 + `OAUTH_PROVIDER_ERROR` |
 | Google OAuth | sign-in | `GOOGLE_CLIENT_ID/SECRET` | no (optional) | same |
 | Sentry | errors | `SENTRY_DSN` | no | off when unset |
@@ -467,7 +467,7 @@ Follows the conventions (`HTTPException` + `X-Error-Code`, stdlib logger, Sentry
 ## 15. Deployment topology
 
 - **Default: `docker compose up`** (ADR-008). The compose file runs these services:
-  - `postgres`, `redis`, `mailpit`, and an S3-compatible store from M3 (Q11);
+  - `postgres`, `redis`, `mailpit`, and SeaweedFS from M3 (ADR-010);
   - `backend`: `uvicorn main:app`, **one worker**, running `aerich upgrade` on start;
   - `frontend`: `next start` (added in M1, once the frontend no longer needs Clerk/Convex keys).
 
@@ -611,8 +611,7 @@ the update log could never be compacted.
 
 ## 16. Open questions
 
-Q1–Q10 resolved on 2026-11-30 (owner: "MIT, yes to all"). Q11 came up during M0
-verification:
+All resolved on 2026-11-30. Q11 came up during M0 verification:
 
 | # | Question | Decision |
 |---|----------|----------|
@@ -626,7 +625,7 @@ verification:
 | Q8 | Base model | `TimestampedModel` abstract base |
 | Q9 | Frontend routes | `(app)` group: `/w/[slug]`, `/board/[id]` |
 | Q10 | Legacy data | None migrated; prototype data is discarded |
-| Q11 | **OPEN, blocks M3:** dev S3 store (MinIO no longer publishes Docker Hub images) | Recommendation: SeaweedFS (Apache-2.0, S3 API) |
+| Q11 | Dev S3 store (MinIO no longer publishes Docker Hub images) | **SeaweedFS** (ADR-010) |
 
 Later (non-blocking): anonymous view links; Redis fan-out for multi-process realtime; offline
 IndexedDB cache; an instance-admin console; notifications/mentions; activity log UI.

@@ -3,6 +3,37 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-011: Auth implementation details (M1)
+- **Date:** 2026-11-30
+- **Status:** accepted
+- **Decisions:**
+  - **"Sign out everywhere"** uses a per-user cutoff timestamp in Redis
+    (`token:denied:cutoff:{user}`, TTL = refresh lifetime). Tokens with `iat <= cutoff` are
+    rejected. The template's `deny_all_for_user` only lasted for the access-token TTL, so
+    30-day refresh tokens came back to life afterwards; it also blocked new logins.
+  - **bcrypt:** cost is now `BCRYPT_ROUNDS` (default 12, at least 10 enforced when
+    `DEBUG=false`; tests use 4). Hashing runs in a thread (`*_async`) so it doesn't block the
+    event loop, which also serves WebSockets. Passwords over 72 bytes are rejected with a 400
+    (bcrypt 5 would raise an error and cause a 500).
+  - **Email verification** is a claim in the access token (`email_verified`), refreshed on
+    `/auth/refresh`, and enforced only when `REQUIRE_EMAIL_VERIFICATION=true`.
+  - **OAuth** links to an existing account only via a provider-verified email; state is
+    single-use in Redis (GETDEL).
+  - **`users.avatar_url`** (an OAuth avatar URL) replaces the design's `avatar_asset_id` until
+    uploads land in M3.
+  - **Board access in M1** comes from workspace membership plus visibility; per-board members
+    and share links come in M3.
+- **Consequences:** A sign-in in the same second as a password reset must be repeated
+  (acceptable).
+
+## ADR-010: SeaweedFS as the dev/self-host S3 store (M3)
+- **Date:** 2026-11-30
+- **Status:** accepted (owner)
+- **Context:** MinIO no longer publishes `minio/minio` or `minio/mc` on Docker Hub.
+- **Decision:** Add SeaweedFS (Apache-2.0, S3 API) to compose in M3. The backend stays
+  provider-agnostic through boto3 with a configurable endpoint (DO Spaces, S3 and R2 also work).
+- **Alternatives:** Garage (AGPL, more setup); unmaintained mirrors of old MinIO images.
+
 ## ADR-009: MIT licence
 - **Date:** 2026-11-30
 - **Status:** accepted

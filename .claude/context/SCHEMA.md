@@ -3,35 +3,106 @@
 > Current tables, key columns, relations, and indexes. Must match the models exactly. Update in
 > the same task as any model/migration change.
 
-**Postgres (backend/).** The models registered in `configs/database.py` `ORM_MODELS` are below.
-Migrations: `backend/migrations/models/0_20261130115322_init.py`. The full target schema is
-in `docs/ARCHITECTURE.md` section 7.
+Postgres, Tortoise ORM, Aerich migrations in `backend/migrations/models/`:
+- `0_20261130115322_init.py`: activity_logs
+- `1_20261130120755_m1_users_workspaces_boards.py`: users … board_favorites, plus `pg_trgm`
+  and the title trigram index (hand-written SQL)
 
-### `activity_logs`
-Audit trail for mutations (append-only; no `updated_at` / `deleted_at`).
+Domain models extend `TimestampedModel` (`src/libs/base_model.py`): `id` UUID PK, `created_at`,
+`updated_at`, `deleted_at` (nullable soft delete). These columns are omitted below.
+
+### `users` (`UserModel`)
+| Column | Type | Notes |
+|--------|------|-------|
+| email | varchar(320) | unique; stored lower-cased. Deleted accounts become `deleted+{id}@deleted.invalid` |
+| full_name | varchar(120) | |
+| password_hash | varchar(255)? | null for OAuth-only accounts |
+| avatar_url | text? | OAuth provider avatar (uploads in M3) |
+| is_email_verified | bool | default false |
+| status | varchar(20) `AccountStatus` | `active` / `blocked` |
+| last_login_at | timestamptz? | |
+
+### `oauth_accounts` (`OAuthAccountModel`)
+| Column | Type | Notes |
+|--------|------|-------|
+| user_id | FK users (CASCADE) | related_name `oauth_accounts` |
+| provider | varchar(20) `OAuthProvider` | `github` / `google` |
+| provider_account_id | varchar(255) | |
+| email | varchar(320)? | provider-verified email at link time |
+
+**Constraints:** unique(provider, provider_account_id).
+
+### `workspaces` (`WorkspaceModel`)
+| Column | Type | Notes |
+|--------|------|-------|
+| name | varchar(80) | |
+| slug | varchar(100) | unique; `slugified-name-xxxxxx` |
+| is_personal | bool | created at sign-up; can't be deleted |
+| created_by_id | FK users (RESTRICT) | related_name `created_workspaces` |
+
+### `workspace_members` (`WorkspaceMemberModel`)
+| Column | Type | Notes |
+|--------|------|-------|
+| workspace_id | FK workspaces (CASCADE) | related_name `members` |
+| user_id | FK users (CASCADE) | related_name `workspace_memberships`; indexed |
+| role | varchar(20) `WorkspaceRole` | `owner` / `admin` / `member`; exactly one owner per workspace |
+
+**Constraints:** unique(workspace_id, user_id). Rows are hard-deleted on removal or leave.
+
+### `workspace_invites` (`WorkspaceInviteModel`)
+| Column | Type | Notes |
+|--------|------|-------|
+| workspace_id | FK workspaces (CASCADE) | related_name `invites` |
+| invited_by_id | FK users (CASCADE) | related_name `sent_invites` |
+| email | varchar(320) | lower-cased |
+| role | varchar(20) `WorkspaceRole` | `member` / `admin` (never `owner`) |
+| token_hash | varchar(64) | unique; SHA-256 of the URL token |
+| expires_at | timestamptz | `INVITE_EXPIRE_DAYS` (7) |
+| accepted_at / revoked_at | timestamptz? | a re-invite revokes the pending one |
+
+**Indexes:** (workspace_id, email).
+
+### `boards` (`BoardModel`)
+| Column | Type | Notes |
+|--------|------|-------|
+| workspace_id | FK workspaces (CASCADE) | related_name `boards` |
+| created_by_id | FK users (RESTRICT) | related_name `created_boards` |
+| title | varchar(120) | |
+| visibility | varchar(20) `BoardVisibility` | `workspace` / `private` |
+| thumbnail_key | varchar(255)? | M3 |
+
+**Indexes:** (workspace_id, deleted_at); `idx_boards_title_trgm` GIN
+`(UPPER(CAST(title AS VARCHAR)) gin_trgm_ops)`. The expression matches Tortoise's
+`title__icontains` SQL exactly, and EXPLAIN shows a Bitmap Index Scan.
+
+### `board_favorites` (`BoardFavoriteModel`)
+| Column | Type | Notes |
+|--------|------|-------|
+| user_id | FK users (CASCADE) | related_name `favorites` |
+| board_id | FK boards (CASCADE) | related_name `favorited_by` |
+
+**Constraints:** unique(user_id, board_id).
+
+### `activity_logs` (`ActivityLog`, append-only, no TimestampedModel)
 | Column | Type | Notes |
 |--------|------|-------|
 | id | UUID | PK |
-| user_id | UUID | indexed (`db_index`) |
+| user_id | UUID | indexed |
 | user_type | varchar(20) | default `client` |
-| action | varchar(50) enum `ActivityAction` | create/update/delete/share/revoke/login |
-| resource_type | varchar(100) | |
-| resource_id | UUID? | |
-| resource_name | varchar(255)? | |
-| metadata | JSON | PII-redacted |
-| ip_address | varchar(50)? | |
-| user_agent | text? | |
+| action | varchar(50) `ActivityAction` | create/update/delete/share/revoke/login |
+| resource_type | varchar(100) | `user`, `workspace`, `workspace_member`, `workspace_invite`, `board` |
+| resource_id / resource_name | UUID? / varchar(255)? | |
+| metadata | JSONB | PII-redacted |
+| ip_address / user_agent | varchar(50)? / text? | |
 | created_at | timestamptz | |
 
 ## Enums
-- `UserType`: `client`
-- `AccountStatus`: `active`, `blocked`
+- `UserType`: `client` · `AccountStatus`: `active`, `blocked` · `OAuthProvider`: `github`, `google`
 - `ActivityAction`: `create`, `update`, `delete`, `share`, `revoke`, `login`
+- `WorkspaceRole`: `owner`, `admin`, `member` · `BoardRole` (computed, not stored in M1):
+  `editor`, `commenter`, `viewer` · `BoardVisibility`: `workspace`, `private`
 
-## Legacy (frontend/convex, removed in M1)
-- `boards` (title, orgId, authorId, authorName, imageUrl): indexes `by_org`, search
-  `search_title`.
-- `userFavorites` (orgId, userId, boardId): indexes `by_board`, `by_user_org`,
-  `by_user_board`, `by_user_board_org`.
+## Legacy (frontend/convex, removed in M1b)
+`boards`, `userFavorites` (Convex). See git history before M1b.
 
 _Last updated: 2026-11-30_

@@ -42,6 +42,14 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: ruff check .
       - run: aerich upgrade
+      - name: Models and migrations are in sync
+        run: |
+          aerich migrate --name ci_drift_check
+          if [ -n "$(git status --porcelain migrations)" ]; then
+            echo "::error::Model changes without a committed migration. Run 'aerich migrate' locally."
+            git status --porcelain migrations
+            exit 1
+          fi
       - run: pytest -q
 
   backend-image:

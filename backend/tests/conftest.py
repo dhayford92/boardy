@@ -23,6 +23,7 @@ os.environ.update({
     "DATABASE_URL": TEST_DATABASE_URL,
     "REDIS_URL": re.sub(r"/\d+$", "/15", _redis_base),
     "RATE_LIMIT_ENABLED": "false",
+    "BCRYPT_ROUNDS": "4",  # production default is 12; tests only need correctness
     "MAIL_BACKEND": "console",
     "FRONTEND_BASE_URL": "http://frontend.test",
     "GITHUB_CLIENT_ID": "test-github-id",

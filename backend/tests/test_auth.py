@@ -8,7 +8,15 @@ import pytest
 
 from src.apps.users.models.user_enum import OAuthProvider
 from src.services.oauth.oauth_service import OAuthProfile, OAuthService
-from tests.helpers import AUTH, PASSWORD, PROFILE, bearer, personal_workspace, register, unique_email
+from tests.helpers import (
+    AUTH,
+    PASSWORD,
+    PROFILE,
+    bearer,
+    personal_workspace,
+    register,
+    unique_email,
+)
 
 
 def _token_from(link: str) -> str:

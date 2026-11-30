@@ -3,7 +3,7 @@
 # Dev defaults only. For production set real secrets (see backend/.env.example) and put a
 # TLS reverse proxy in front (WebSocket upgrade on /core/api/v1/client/boards/*/ws).
 # The frontend joins this file in M1, once it no longer depends on Clerk/Convex.
-# An S3-compatible object store joins in M3 (MinIO no longer publishes Docker Hub images).
+# SeaweedFS (S3-compatible) joins in M3 (ADR-010; MinIO no longer publishes Docker Hub images).
 name: boardy
 
 services:
@@ -40,11 +40,20 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      mailpit: { condition: service_started }
     environment:
       DEBUG: "true"
       DATABASE_URL: postgres://boardy:boardy@postgres:5432/boardy
       REDIS_URL: redis://redis:6379/0
       FRONTEND_BASE_URL: http://localhost:3000
+      MAIL_BACKEND: smtp
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      # Optional sign-in providers: set these in the root .env to enable them.
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       API_SECRET_KEY: ${API_SECRET_KEY:-dev-only-insecure-secret-change-me-0000}
     ports: ["8000:8000"]
     healthcheck:

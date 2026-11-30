@@ -15,7 +15,7 @@ workspaces.
 | Frontend | Next.js, React, Tailwind, shadcn/ui, TanStack Query, Yjs (`frontend/`) |
 | Backend | FastAPI, Tortoise ORM + Aerich, PostgreSQL, Redis, APScheduler (`backend/`) |
 | Realtime | Yjs CRDT over FastAPI WebSockets, persisted to Postgres |
-| Storage / email | Any S3-compatible bucket (dev store chosen in M3) · SMTP or Resend (Mailpit in dev) |
+| Storage / email | Any S3-compatible bucket (SeaweedFS in dev, from M3) · SMTP or Resend (Mailpit in dev) |
 
 ## Quick start
 

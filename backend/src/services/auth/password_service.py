@@ -8,16 +8,17 @@ import asyncio
 
 import bcrypt
 
+from configs.settings import settings
+
 _BCRYPT_MAX_BYTES = 72  # bcrypt>=5 raises ValueError beyond this instead of truncating
 
 
 class PasswordService:
-    COST_FACTOR = 12
     _dummy_hash: str | None = None
 
     @staticmethod
     def hash_password(password: str) -> str:
-        salt = bcrypt.gensalt(rounds=PasswordService.COST_FACTOR)
+        salt = bcrypt.gensalt(rounds=settings.BCRYPT_ROUNDS)  # 12 by default (convention)
         return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
 
     @staticmethod
