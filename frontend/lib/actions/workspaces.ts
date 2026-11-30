@@ -4,7 +4,7 @@ import { API_URLS } from "@/lib/constants/api-urls";
 import type { Invite, InvitePreview, Workspace, WorkspaceMember, WorkspaceRole } from "@/lib/models";
 import { splitEmails } from "@/lib/schemas/workspaces";
 import { toPaginated, type Paginated } from "./pagination";
-import { run } from "./types";
+import { type ActionResult, run } from "./types";
 
 // Workspaces/members per user are small; one page of 100 covers the M1 UI.
 const ALL = { page: 1, limit: 100 };
@@ -39,7 +39,7 @@ export async function leaveWorkspace(id: string) {
   );
 }
 
-export async function listMembers(id: string): Promise<import("./types").ActionResult<Paginated<WorkspaceMember>>> {
+export async function listMembers(id: string): Promise<ActionResult<Paginated<WorkspaceMember>>> {
   return run(async () =>
     toPaginated<WorkspaceMember>(
       await apiFetch({ url: API_URLS.CORE.WORKSPACES.MEMBERS(id), params: ALL, autoAuth: true }),
