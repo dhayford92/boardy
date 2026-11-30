@@ -146,3 +146,12 @@ export function selectionBounds(ids: string[], layers: Map<string, Layer>): XYWH
   }
   return boundsOf(boxes);
 }
+
+/** The frame whose title label (drawn just above its box) contains a point. */
+export function hitFrameTitle(order: string[], layers: Map<string, Layer>, p: Point): string | undefined {
+  for (let i = order.length - 1; i >= 0; i--) {
+    const l = layers.get(order[i]);
+    if (l?.type === LayerType.Frame && contains({ x: l.x, y: l.y - 26, width: l.width, height: 24 }, p)) return order[i];
+  }
+  return undefined;
+}

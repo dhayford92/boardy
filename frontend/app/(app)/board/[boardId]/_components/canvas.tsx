@@ -9,6 +9,7 @@ import {
   PALETTE,
   colorForUser,
   frameContents,
+  hitFrameTitle,
   hitTest,
   intersecting,
   pointerToCanvas,
@@ -298,7 +299,8 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   // Pointer capture on the <svg> retargets click/dblclick to the svg itself, so a layer's own
   // onDoubleClick never fires: hit-test the topmost layer under the pointer instead.
   const onSvgDoubleClick = (e: React.MouseEvent) => {
-    const hit = hitTest(layerIds, layers, pointerToCanvas(e, camera));
+    const p = pointerToCanvas(e, camera);
+    const hit = hitTest(layerIds, layers, p) ?? hitFrameTitle(layerIds, layers, p); // titles sit above the box
     if (hit) onDoubleClick(hit);
   };
 
