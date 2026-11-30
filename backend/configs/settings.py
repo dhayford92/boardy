@@ -92,12 +92,20 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = Field(default="")
     GOOGLE_CLIENT_SECRET: str = Field(default="")
 
-    # ── Cloud Storage (DigitalOcean Spaces) ──────────────────────────────────
-    BUCKET_URL: str = Field(default="")
+    # ── Object storage (any S3-compatible: SeaweedFS in compose, S3, R2, Spaces) ──
+    # The bucket is PRIVATE: browsers get short-lived presigned URLs (ADR-008/015).
+    BUCKET_ENDPOINT: str = Field(default="http://localhost:8333",
+                                 description="Endpoint the API uses (e.g. http://seaweedfs:8333)")
+    BUCKET_PUBLIC_ENDPOINT: str = Field(default="",
+                                        description="Endpoint the BROWSER uses in presigned URLs "
+                                                    "(defaults to BUCKET_ENDPOINT)")
     BUCKET_KEY: str = Field(default="")
     BUCKET_SECRET: str = Field(default="")
-    BUCKET_NAME: str = Field(default="")
-    BUCKET_REGION_ENDPOINT: str = Field(default="https://lon1.digitaloceanspaces.com")
+    BUCKET_NAME: str = Field(default="boardy")
+    BUCKET_REGION: str = Field(default="us-east-1")
+    ASSET_MAX_BYTES: int = Field(default=10 * 1024 * 1024)
+    ASSET_UPLOAD_URL_SECONDS: int = Field(default=300)
+    ASSET_READ_URL_SECONDS: int = Field(default=300)
 
     # ── Rate limiting ────────────────────────────────────────────────────────
     RATE_LIMIT_ENABLED: bool = Field(default=True)

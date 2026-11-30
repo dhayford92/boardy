@@ -20,3 +20,8 @@ class BoardRole(StrEnum):
 class BoardVisibility(StrEnum):
     WORKSPACE = "workspace"  # every workspace member can edit
     PRIVATE = "private"      # creator + workspace owner/admins (+ explicit board members, M3)
+
+
+class AssetStatus(StrEnum):
+    PENDING = "pending"  # upload URL issued, object not verified yet
+    READY = "ready"      # object present, type/size verified

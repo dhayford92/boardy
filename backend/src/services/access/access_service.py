@@ -5,14 +5,16 @@ these helpers; routers never check roles.
 Rules (docs/ARCHITECTURE.md section 2):
 - No access at all -> 404, so the API never confirms that a workspace/board exists.
 - Access but insufficient role -> 403.
-- Effective board role (M1): editor if the user is a workspace owner/admin, the board's
-  creator, or a member and the board's visibility is `workspace`. Explicit board members
-  and share links extend this in M3.
+- Effective board role = max(workspace-derived, explicit board_members row):
+  workspace-derived = editor if the user is a workspace owner/admin, the board's creator, or a
+  member and the board's visibility is `workspace`; explicit = guests and raised roles (M3).
+- Commenter is view-only until comments exist (M4): only editors write.
 """
 from uuid import UUID
 
 from fastapi import HTTPException, status
 
+from src.apps.core.models.board_member_model import BoardMemberModel
 from src.apps.core.models.board_model import BoardModel
 from src.apps.core.models.core_enum import BoardRole, BoardVisibility, WorkspaceRole
 from src.apps.core.models.workspace_member_model import WorkspaceMemberModel
@@ -51,29 +53,33 @@ class WorkspaceAccessService:
 
 class BoardAccessService:
     @staticmethod
-    def effective_role(board: BoardModel, user_id: UUID,
-                       membership: WorkspaceMemberModel | None) -> BoardRole | None:
-        """Pure rule: what role does this user have on this board (None = no access)."""
-        if membership is None:
-            return None  # M3: explicit board_members rows grant access to non-members
-        if membership.role in (WorkspaceRole.OWNER, WorkspaceRole.ADMIN):
-            return BoardRole.EDITOR
-        if board.created_by_id == user_id or board.visibility == BoardVisibility.WORKSPACE:
-            return BoardRole.EDITOR
-        return None
+    def effective_role(board: BoardModel, user_id: UUID, membership: WorkspaceMemberModel | None,
+                       explicit: BoardRole | None = None) -> BoardRole | None:
+        """Pure rule: the higher of the workspace-derived role and an explicit board role."""
+        derived: BoardRole | None = None
+        if membership is not None and (
+                membership.role in (WorkspaceRole.OWNER, WorkspaceRole.ADMIN)
+                or board.created_by_id == user_id
+                or board.visibility == BoardVisibility.WORKSPACE):
+            derived = BoardRole.EDITOR
+        roles = [r for r in (derived, explicit) if r is not None]
+        return max(roles, key=BOARD_ROLE_RANK.__getitem__) if roles else None
 
     @staticmethod
     async def require(
         board_id: UUID, user_id: UUID, min_role: BoardRole = BoardRole.VIEWER,
-    ) -> tuple[BoardModel, BoardRole, WorkspaceMemberModel]:
-        """Return (board, effective_role, membership) or raise 404 / 403."""
+    ) -> tuple[BoardModel, BoardRole, WorkspaceMemberModel | None]:
+        """Return (board, effective_role, workspace membership or None for guests) or raise
+        404 (no access at all) / 403 (role too low)."""
         board = await BoardModel.get_or_none(id=board_id, deleted_at=None,
                                              workspace__deleted_at=None)
         if board is None:
             raise _not_found("Board")
         membership = await WorkspaceMemberModel.get_or_none(
             workspace_id=board.workspace_id, user_id=user_id)
-        role = BoardAccessService.effective_role(board, user_id, membership)
+        explicit = await BoardMemberModel.get_or_none(board_id=board.id, user_id=user_id)             .values_list("role", flat=True)
+        role = BoardAccessService.effective_role(board, user_id, membership,
+                                                 BoardRole(explicit) if explicit else None)
         if role is None:
             raise _not_found("Board")
         if BOARD_ROLE_RANK[role] < BOARD_ROLE_RANK[min_role]:
@@ -81,7 +87,10 @@ class BoardAccessService:
         return board, role, membership
 
     @staticmethod
-    def can_manage(board: BoardModel, user_id: UUID, membership: WorkspaceMemberModel) -> bool:
-        """Delete / change visibility: the creator or a workspace owner/admin."""
+    def can_manage(board: BoardModel, user_id: UUID,
+                   membership: WorkspaceMemberModel | None) -> bool:
+        """Delete / change visibility: the creator or a workspace owner/admin (never a guest)."""
+        if membership is None:
+            return False
         return board.created_by_id == user_id or membership.role in (
             WorkspaceRole.OWNER, WorkspaceRole.ADMIN)
