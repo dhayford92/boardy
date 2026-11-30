@@ -2,7 +2,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { LayoutDashboardIcon, SettingsIcon, StarIcon, UsersIcon } from "lucide-react";
+import { LayoutDashboardIcon, SettingsIcon, Share2Icon, StarIcon, UsersIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCurrentWorkspace } from "@/hooks/use-workspaces";
@@ -18,6 +18,7 @@ export default function WorkspaceSidebar() {
     { href: `${base}?favorites=true`, label: "Favourite boards", Icon: StarIcon, active: pathname === base && favorites },
     { href: `${base}/members`, label: "Members", Icon: UsersIcon, active: pathname === `${base}/members` },
     { href: `${base}/settings`, label: "Settings", Icon: SettingsIcon, active: pathname === `${base}/settings` },
+    { href: "/shared", label: "Shared with me", Icon: Share2Icon, active: pathname === "/shared" },
   ];
 
   return (
