@@ -1,0 +1,51 @@
+"""
+APScheduler jobs for board documents (docs/ARCHITECTURE.md section 10).
+Each job owns its error handling: one bad board must not stop the run or the scheduler.
+"""
+import logging
+from datetime import UTC, datetime, timedelta
+
+from tortoise.expressions import Q
+
+from configs.settings import settings
+from src.apps.core.models.board_document_model import BoardDocumentUpdateModel
+from src.apps.core.models.board_model import BoardModel
+from src.apps.core.models.workspace_model import WorkspaceModel
+from src.services.realtime.document_store import DocumentStore
+from src.services.realtime.room_manager import room_manager
+
+logger = logging.getLogger(__name__)
+
+COMPACT_BATCH = 100
+
+
+class RealtimeScheduler:
+    @staticmethod
+    async def compact_idle_documents() -> None:
+        """Fold leftover update rows into snapshots for boards with no live room (live rooms
+        compact themselves when they close). Leftovers mean a crash or a forced shutdown."""
+        board_ids = await BoardDocumentUpdateModel.all().distinct().limit(COMPACT_BATCH) \
+            .values_list("board_id", flat=True)
+        for board_id in board_ids:
+            if board_id in room_manager.rooms:
+                continue
+            try:
+                loaded = await DocumentStore.load(board_id)
+                if loaded.state:
+                    await DocumentStore.compact(board_id, loaded.state, loaded.update_ids)
+            except Exception:  # noqa: BLE001
+                logger.exception("Compaction failed for board %s", board_id)
+
+    @staticmethod
+    async def purge_deleted_boards() -> None:
+        """Hard-delete boards/workspaces soft-deleted more than BOARD_PURGE_AFTER_DAYS ago.
+        FK cascades remove documents, update logs, favourites, members and invites."""
+        cutoff = datetime.now(UTC) - timedelta(days=settings.BOARD_PURGE_AFTER_DAYS)
+        try:
+            boards = await BoardModel.filter(
+                Q(deleted_at__lt=cutoff) | Q(workspace__deleted_at__lt=cutoff)).delete()
+            workspaces = await WorkspaceModel.filter(deleted_at__lt=cutoff).delete()
+            if boards or workspaces:
+                logger.info("Purged %d boards and %d workspaces", boards, workspaces)
+        except Exception:  # noqa: BLE001
+            logger.exception("Board purge failed")

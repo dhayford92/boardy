@@ -23,6 +23,7 @@ from src.schemas.users.auth_schemas import (
 )
 from src.services.activity.activity_service import ActivityService
 from src.services.auth import PasswordService, token_denylist
+from src.services.realtime.room_manager import room_manager
 
 logger = logging.getLogger(__name__)
 
@@ -99,4 +100,5 @@ class ProfileController:
             await ActivityService.log(user.id, ActivityAction.DELETE, "user", user.id,
                                       request=request)
         await token_denylist.revoke_tokens_issued_before_now(user.id)
+        await room_manager.revalidate_user(user.id)
         return SuccessResponse(message="Account deleted")

@@ -36,6 +36,7 @@ from src.schemas.shared.responses import SuccessResponse
 from src.services.access.access_service import WorkspaceAccessService
 from src.services.activity.activity_service import ActivityService
 from src.services.email.email_service import email_service
+from src.services.realtime.room_manager import room_manager
 from src.services.workspace.workspace_service import WorkspaceService
 
 logger = logging.getLogger(__name__)
@@ -119,6 +120,7 @@ class WorkspaceController:
         await ws.save(update_fields=["deleted_at", "updated_at"])
         await ActivityService.log(auth.user_id, ActivityAction.DELETE, "workspace", ws.id, ws.name,
                                   request=request)
+        await room_manager.revalidate_workspace(ws.id)
         return SuccessResponse(message="Workspace deleted")
 
     # ==== Members ============================================================
@@ -164,6 +166,9 @@ class WorkspaceController:
                                       ws.id, ws.name,
                                       metadata={"user_id": str(user_id), "role": body.role.value},
                                       request=request)
+        await room_manager.revalidate_user(user_id)  # e.g. admin→member loses private boards
+        if body.role == WorkspaceRole.OWNER:
+            await room_manager.revalidate_user(auth.user_id)
         return SuccessResponse(message="Role updated")
 
     @staticmethod
@@ -184,6 +189,7 @@ class WorkspaceController:
         await target.delete()
         await ActivityService.log(auth.user_id, ActivityAction.REVOKE, "workspace_member", ws.id,
                                   ws.name, metadata={"user_id": str(user_id)}, request=request)
+        await room_manager.revalidate_user(user_id)
         return SuccessResponse(message="Member removed")
 
     @staticmethod
@@ -197,6 +203,7 @@ class WorkspaceController:
         await ActivityService.log(auth.user_id, ActivityAction.REVOKE, "workspace_member", ws.id,
                                   ws.name, metadata={"user_id": str(auth.user_id), "left": True},
                                   request=request)
+        await room_manager.revalidate_user(auth.user_id)
         return SuccessResponse(message="You left the workspace")
 
     # ==== Invites ============================================================

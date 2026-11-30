@@ -60,6 +60,15 @@
 | POST | `/core/api/v1/client/boards/{board_id}/duplicate` | viewer + workspace member | copy (title + " (copy)") | `duplicateBoard` → board-actions |
 | POST / DELETE | `/core/api/v1/client/boards/{board_id}/favorite` | viewer | idempotent | `setFavorite` → board-card |
 
+## `/core`: realtime
+| Method | Path | Auth / role | Purpose | Consumed by (web) |
+|--------|------|-------------|---------|-------------------|
+| POST | `/core/api/v1/client/boards/{board_id}/realtime-ticket` | viewer (rate limit `REALTIME_TICKET` 60/min) | `{ticket, expires_in, role, ws_url}`; ticket = 60 s, single use, board-bound JWT (`type=ws_ticket`) | M2b |
+| WS | `/core/api/v1/client/boards/{board_id}/ws?ticket=` | ticket + `Origin` ∈ {FRONTEND_BASE_URL (+localhost:3000 in DEBUG)} | y-websocket protocol: SYNC (0), AWARENESS (1), QUERY_AWARENESS (3). Close codes: 4401 bad/expired/replayed ticket (fetch a new one), 4403 origin/access revoked, 4404 board gone, 4413 message > 1 MB, 4429 > 50 sockets/user, 1007 malformed, 1012 restart | M2b |
+
+Server behaviour: STEP2/UPDATE from non-editors are dropped; awareness `user.id`/`user.name` are
+overwritten with the ticket identity; a socket can't update another socket's awareness ids.
+
 ## `/utils` and root
 | Method | Path | Auth | Purpose | Consumed by (web) |
 |--------|------|------|---------|-------------------|

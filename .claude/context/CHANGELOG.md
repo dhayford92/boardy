@@ -4,6 +4,18 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-11-30 (M2a: realtime backend)
+- Migration `2_…_m2_board_documents`: `board_documents` (snapshot) + `board_document_updates` (log).
+- `POST …/boards/{board_id}/realtime-ticket` and `WS …/boards/{board_id}/ws` (y-websocket
+  protocol via pycrdt 0.14.13): sync, presence, viewer write-drop, verified presence identity,
+  origin check, size/connection limits, close codes.
+- `RoomManager`: in-memory docs, 1 s flush, 30 s grace then compaction, shutdown flush; access
+  changes push 4403/4404 to open sockets. Duplicate board copies the document.
+- Jobs: `compact_idle_documents` (5 min), `purge_deleted_boards` (daily).
+- Settings: `PUBLIC_API_URL`, `REALTIME_*`, `BOARD_PURGE_AFTER_DAYS`. Rate limit `REALTIME_TICKET`.
+- Tests: 12 realtime tests (pycrdt clients over the real WS endpoint); suite 50 tests, about 20 s,
+  stable over 3 runs.
+
 ## 2026-11-30 (M1b: frontend on our API)
 - Frontend rebuilt on Next 16.4 / React 19.3 / Tailwind v4 / shadcn new-york-stone / pnpm, in
   place (`git mv` where files moved). Removed Convex, Clerk, Liveblocks (live cursors return in

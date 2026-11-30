@@ -11,7 +11,7 @@
   are set by `POSTGRES_PORT` / `REDIS_PORT` (root `.env`).
 - `.github/workflows/ci.yml`: backend lint/migrate/test, Docker build, gitleaks.
 
-# Backend (M1a)
+# Backend (M2a)
 
 ## Stack
 FastAPI · Tortoise ORM + Aerich · PostgreSQL 16 · Redis 7 · APScheduler · SlowAPI ·
@@ -22,7 +22,8 @@ reworked in M3) · Sentry (optional).
 - `/users`: `client_auth_router` (auth + OAuth) and `profile_router`, via `AuthController` and
   `ProfileController`.
 - `/core`: `client_workspaces_router` (+ `invite_router`) → `WorkspaceController`;
-  `client_boards_router` → `BoardController`.
+  `client_boards_router` → `BoardController`; `client_board_realtime_router` (ticket + WS) →
+  `RealtimeController`.
 - `/utils`: `platform_router` (`/platform/ping`), `client_config_router` (public config).
 - Services: `access` (WorkspaceAccessService / BoardAccessService; all role checks),
   `oauth` (GitHub/Google code flow, Redis state), `workspace` (create with owner, personal
@@ -34,12 +35,29 @@ reworked in M3) · Sentry (optional).
 - `src/libs/base_model.py`: `TimestampedModel` abstract base.
 - `src/libs/auth.py`: `CurrentUser`, `CurrentClientUser` (single persona).
 
+## Realtime (`src/services/realtime/`, ADR-007/013)
+- `yprotocol.py`: message framing; awareness parse/encode (UTF-8 byte lengths).
+- `ticket_service.py`: `ws_ticket` JWT (60 s) + single-use Redis claim `ws_ticket:used:{jti}`.
+- `room_manager.py` (`room_manager` singleton, started/stopped in the lifespan): one pycrdt `Doc`
+  per open board; broadcasts updates/awareness; flushes the queue to `board_document_updates`
+  every `REALTIME_FLUSH_INTERVAL_SECONDS` (1 s); after the last socket leaves +
+  `REALTIME_ROOM_GRACE_SECONDS` (30 s) it flushes, compacts into `board_documents` and drops the
+  room. Shutdown flushes and compacts every room.
+- Access changes call `close_board` (delete → 4404) or `revalidate_board/user/workspace`
+  (visibility, member role/removal/leave, workspace delete, account delete → 4403).
+- `document_store.py`: load (snapshot ⊕ log), append, compact (deletes only folded ids), copy
+  (duplicate board; the live room is flushed first).
+- **Single process:** rooms live in memory; one uvicorn worker (docs section 13).
+
 ## Config safety
 `configs/settings.py` refuses to start when `DEBUG=false` and `API_SECRET_KEY` is the default
 or shorter than 32 characters.
 
-## Background jobs
-None registered yet.
+## Background jobs (APScheduler)
+| Job | Trigger | Does |
+|-----|---------|------|
+| `compact_idle_documents` | every 5 min | fold leftover update rows (crash/forced stop) into snapshots for boards without a live room, ≤100 boards/run |
+| `purge_deleted_boards` | daily 03:00 | hard-delete boards/workspaces soft-deleted > `BOARD_PURGE_AFTER_DAYS` (30); cascades documents |
 
 ## Authorization model
 - `client` persona guard plus `CurrentVerifiedUser` (email verification when required).

@@ -32,3 +32,4 @@ class RateLimitConfig:
     CREATE_RESOURCE = "30/minute"
     UPDATE_RESOURCE = "60/minute"
     DELETE_RESOURCE = "30/minute"
+    REALTIME_TICKET = "60/minute"

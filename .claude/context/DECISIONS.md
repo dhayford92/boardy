@@ -3,6 +3,31 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-013: Realtime server details (M2a)
+- **Date:** 2026-11-30
+- **Status:** accepted
+- **Decisions:**
+  - The WS endpoint **accepts, then validates**, closing with 44xx codes. Rejecting before the
+    handshake reaches the browser as 1006 with no code, so the client couldn't tell "fetch a new
+    ticket" (4401) from "stop" (4403/4404).
+  - The ticket response carries `ws_url`, built from runtime `PUBLIC_API_URL`, so the frontend
+    image needs no build-time API URL.
+  - Client: stock `y-websocket` 3.1 with `shouldReconnect` → false, plus a wrapper that fetches a
+    fresh ticket and calls `connect()` (params can be updated between connects). No custom client
+    protocol.
+  - **Presence is not trusted:** the server overwrites `user.id`/`user.name` from the ticket and
+    a socket can't speak for another socket's client ids, so nobody can impersonate a user.
+  - Server-side role enforcement: non-editors' STEP2/UPDATE messages are dropped.
+  - Room eviction re-checks for connections under the load lock before dropping a room, so a
+    join during compaction isn't orphaned.
+  - pycrdt's `Encoder.write_var_string` prefixes the character count, not the UTF-8 byte length,
+    so awareness strings are framed manually (a non-ASCII name would corrupt frames). Worth
+    reporting upstream.
+- **Alternatives:** `pycrdt-websocket` (ADR-007); an own JS provider (unnecessary given
+  y-websocket 3.1's updatable params).
+- **Consequences:** Rooms are per-process (unchanged constraint). Tests disconnect sockets
+  explicitly; the Starlette test client cancels the app task on context exit.
+
 ## ADR-012: Frontend on Next 16: proxy.ts, Cache Components, server-only API_URL (M1b)
 - **Date:** 2026-11-30
 - **Status:** accepted

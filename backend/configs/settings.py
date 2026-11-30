@@ -53,6 +53,18 @@ class Settings(BaseSettings):
 
     # ── Frontend ─────────────────────────────────────────────────────────────
     FRONTEND_BASE_URL: str = Field(default="http://localhost:3000")
+    PUBLIC_API_URL: str = Field(default="http://localhost:8000",
+                                description="API base as the BROWSER reaches it (for ws:// URLs)")
+
+    # ── Realtime (Yjs over WebSocket) ────────────────────────────────────────
+    REALTIME_TICKET_SECONDS: int = Field(default=60)
+    REALTIME_MAX_MESSAGE_BYTES: int = Field(default=1_048_576)
+    REALTIME_MAX_CONNECTIONS_PER_USER: int = Field(default=50)
+    REALTIME_FLUSH_INTERVAL_SECONDS: float = Field(default=1.0)
+    REALTIME_ROOM_GRACE_SECONDS: float = Field(default=30.0,
+                                               description="Keep an empty room before compacting")
+    REALTIME_MAX_DOC_BYTES: int = Field(default=20_000_000, description="Soft limit (logged)")
+    BOARD_PURGE_AFTER_DAYS: int = Field(default=30)
 
     # ── Email (pluggable: console | smtp | resend) ───────────────────────────
     MAIL_BACKEND: Literal["console", "smtp", "resend"] = Field(

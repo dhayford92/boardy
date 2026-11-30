@@ -52,8 +52,13 @@ async def close_redis() -> None:
 
 
 def _register_scheduled_jobs() -> None:
-    """Register periodic background jobs here (APScheduler). None yet; see
-    docs/ARCHITECTURE.md section 10 for the planned jobs."""
+    """Periodic jobs (docs/ARCHITECTURE.md section 10). Single process, so they run once."""
+    from src.services.realtime.realtime_scheduler import RealtimeScheduler
+
+    scheduler.add_job(RealtimeScheduler.compact_idle_documents, trigger="interval", minutes=5,
+                      id="compact_idle_documents", replace_existing=True)
+    scheduler.add_job(RealtimeScheduler.purge_deleted_boards, trigger="cron", hour=3, minute=0,
+                      id="purge_deleted_boards", replace_existing=True)
 
 
 @asynccontextmanager
@@ -81,10 +86,14 @@ async def lifespan(app: FastAPI):
     scheduler.start()
     logger.info("Scheduler started with %d jobs", len(scheduler.get_jobs()))
 
+    from src.services.realtime.room_manager import room_manager
+    room_manager.start()
+
     yield
 
     logger.info("Shutting down...")
     scheduler.shutdown(wait=False)
+    await room_manager.shutdown()  # flush + compact live boards before the DB closes
     await close_redis()
     await close_db()
     logger.info("Database connection closed")

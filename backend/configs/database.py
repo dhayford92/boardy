@@ -14,6 +14,7 @@ ORM_MODELS = [
     "src.apps.core.models.workspace_invite_model",
     "src.apps.core.models.board_model",
     "src.apps.core.models.board_favorite_model",
+    "src.apps.core.models.board_document_model",
     # utils
     "src.apps.utils.models.activity_model",
     # required by aerich

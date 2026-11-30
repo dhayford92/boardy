@@ -7,6 +7,7 @@ Postgres, Tortoise ORM, Aerich migrations in `backend/migrations/models/`:
 - `0_20261130115322_init.py`: activity_logs
 - `1_20261130120755_m1_users_workspaces_boards.py`: users … board_favorites, plus `pg_trgm`
   and the title trigram index (hand-written SQL)
+- `2_20261130142118_m2_board_documents.py`: board_documents, board_document_updates
 
 Domain models extend `TimestampedModel` (`src/libs/base_model.py`): `id` UUID PK, `created_at`,
 `updated_at`, `deleted_at` (nullable soft delete). These columns are omitted below.
@@ -82,6 +83,27 @@ Domain models extend `TimestampedModel` (`src/libs/base_model.py`): `id` UUID PK
 | board_id | FK boards (CASCADE) | related_name `favorited_by` |
 
 **Constraints:** unique(user_id, board_id).
+
+### `board_documents` (`BoardDocumentModel`)
+Compacted Yjs state per board.
+| Column | Type | Notes |
+|--------|------|-------|
+| board_id | FK boards (CASCADE) | **unique** (1:1); related_name `document` |
+| snapshot | bytea | a full Yjs update (merge of everything compacted so far) |
+| snapshot_version | int | +1 per compaction |
+| compacted_at | timestamptz? | |
+
+### `board_document_updates` (`BoardDocumentUpdateModel`, append-only, no TimestampedModel)
+Incremental Yjs updates since the snapshot. Order is irrelevant (CRDT merge is commutative).
+| Column | Type | Notes |
+|--------|------|-------|
+| id | UUID | PK |
+| board_id | FK boards (CASCADE) | related_name `document_updates` |
+| update | bytea | one Yjs update |
+| size_bytes | int | |
+| created_at | timestamptz | |
+
+**Indexes:** (board_id, created_at). Compaction deletes exactly the row ids it folded in.
 
 ### `activity_logs` (`ActivityLog`, append-only, no TimestampedModel)
 | Column | Type | Notes |

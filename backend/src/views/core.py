@@ -16,6 +16,7 @@ app = FastAPI(
 
 API_V1 = settings.API_PREFIX  # "/api/v1"
 
+from src.apps.core.routers.client_board_realtime_router import router as client_realtime_router
 from src.apps.core.routers.client_boards_router import router as client_boards_router
 from src.apps.core.routers.client_workspaces_router import invite_router as client_invite_router
 from src.apps.core.routers.client_workspaces_router import router as client_workspaces_router
@@ -23,3 +24,4 @@ from src.apps.core.routers.client_workspaces_router import router as client_work
 app.include_router(client_workspaces_router, prefix=API_V1)
 app.include_router(client_invite_router, prefix=API_V1)
 app.include_router(client_boards_router, prefix=API_V1)
+app.include_router(client_realtime_router, prefix=API_V1)

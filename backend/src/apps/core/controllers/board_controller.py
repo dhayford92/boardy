@@ -1,6 +1,6 @@
 """
-Boards: list/search/favourites, CRUD, duplicate. Authorization via BoardAccessService.
-Canvas content (Yjs document) arrives in M2; duplicate copies it from then on.
+Boards: list/search/favourites, CRUD, duplicate (copies the Yjs document).
+Authorization via BoardAccessService; access changes are pushed to open sockets.
 """
 import logging
 from datetime import UTC, datetime
@@ -26,6 +26,8 @@ from src.schemas.shared.base import ErrorCodes, PaginationParams
 from src.schemas.shared.responses import SuccessResponse
 from src.services.access.access_service import BoardAccessService, WorkspaceAccessService
 from src.services.activity.activity_service import ActivityService
+from src.services.realtime.document_store import DocumentStore
+from src.services.realtime.room_manager import room_manager
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +114,8 @@ class BoardController:
             await ActivityService.log(auth.user_id, ActivityAction.UPDATE, "board", board.id,
                                       board.title, metadata={"fields": sorted(changes)},
                                       request=request)
+            if "visibility" in changes:
+                await room_manager.revalidate_board(board.id)
         return await _detail(board, role, auth.user_id)
 
     @staticmethod
@@ -123,6 +127,7 @@ class BoardController:
         await board.save(update_fields=["deleted_at", "updated_at"])
         await ActivityService.log(auth.user_id, ActivityAction.DELETE, "board", board.id,
                                   board.title, request=request)
+        await room_manager.close_board(board.id)
         return SuccessResponse(message="Board deleted")
 
     @staticmethod
@@ -133,10 +138,12 @@ class BoardController:
         title = f"{board.title} (copy)"
         if len(title) > 120:
             title = f"{board.title[:113]} (copy)"
+        await room_manager.flush_board(board.id)  # include the last second of live edits
         async with in_transaction():
             copy = await BoardModel.create(workspace_id=board.workspace_id,
                                            created_by_id=auth.user_id, title=title,
                                            visibility=board.visibility)
+            await DocumentStore.copy(board.id, copy.id)
             await ActivityService.log(auth.user_id, ActivityAction.CREATE, "board", copy.id,
                                       copy.title, metadata={"duplicated_from": str(board.id)},
                                       request=request)
