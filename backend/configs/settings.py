@@ -4,6 +4,7 @@ All configuration is loaded from environment variables with .env support.
 UPPER_CASE field names double as the env var names (case_sensitive=False).
 """
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -51,10 +52,31 @@ class Settings(BaseSettings):
     # ── Frontend ─────────────────────────────────────────────────────────────
     FRONTEND_BASE_URL: str = Field(default="http://localhost:3000")
 
-    # ── Email (Resend) ───────────────────────────────────────────────────────
-    MAIL_API_KEY: str = Field(default="", description="Resend API key")
-    MAIL_FROM: str = Field(default="noreply@example.com")
+    # ── Email (pluggable: console | smtp | resend) ───────────────────────────
+    MAIL_BACKEND: Literal["console", "smtp", "resend"] = Field(
+        default="console", description="console logs emails (dev only), smtp, or resend")
+    MAIL_API_KEY: str = Field(default="", description="Resend API key (MAIL_BACKEND=resend)")
+    MAIL_FROM: str = Field(default="noreply@boardy.local")
     MAIL_FROM_NAME: str = Field(default="Boardy")
+    SMTP_HOST: str = Field(default="localhost")
+    SMTP_PORT: int = Field(default=1025)
+    SMTP_USERNAME: str = Field(default="")
+    SMTP_PASSWORD: str = Field(default="")
+    SMTP_STARTTLS: bool = Field(default=False, description="Upgrade with STARTTLS")
+    SMTP_USE_TLS: bool = Field(default=False, description="Implicit TLS (port 465)")
+
+    # ── Accounts ─────────────────────────────────────────────────────────────
+    REQUIRE_EMAIL_VERIFICATION: bool = Field(
+        default=False, description="Block workspace/board APIs until email is verified")
+    EMAIL_VERIFY_TOKEN_HOURS: int = Field(default=24)
+    PASSWORD_RESET_TOKEN_MINUTES: int = Field(default=30)
+    INVITE_EXPIRE_DAYS: int = Field(default=7)
+
+    # ── OAuth (a provider is enabled only when both values are set) ──────────
+    GITHUB_CLIENT_ID: str = Field(default="")
+    GITHUB_CLIENT_SECRET: str = Field(default="")
+    GOOGLE_CLIENT_ID: str = Field(default="")
+    GOOGLE_CLIENT_SECRET: str = Field(default="")
 
     # ── Cloud Storage (DigitalOcean Spaces) ──────────────────────────────────
     BUCKET_URL: str = Field(default="")
@@ -82,10 +104,27 @@ class Settings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _console_mail_is_dev_only(self) -> "Settings":
+        # The console backend logs full emails (including verification/reset links).
+        if not self.DEBUG and self.MAIL_BACKEND == "console":
+            raise ValueError("MAIL_BACKEND=console is for development only; use smtp or resend "
+                             "when DEBUG=false.")
+        return self
+
     # ── Computed properties ──────────────────────────────────────────────────
     @property
     def access_token_ttl_seconds(self) -> int:
         return self.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+
+    @property
+    def oauth_providers(self) -> list[str]:
+        enabled = []
+        if self.GITHUB_CLIENT_ID and self.GITHUB_CLIENT_SECRET:
+            enabled.append("github")
+        if self.GOOGLE_CLIENT_ID and self.GOOGLE_CLIENT_SECRET:
+            enabled.append("google")
+        return enabled
 
     @property
     def refresh_token_ttl_seconds(self) -> int:

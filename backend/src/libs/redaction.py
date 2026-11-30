@@ -11,7 +11,7 @@ _SENSITIVE_KEYS = {
 _EMAIL_RE = re.compile(r"[^@]+@[^@]+\.[^@]+")
 
 
-def _mask_email(v: str) -> str:
+def mask_email(v: str) -> str:
     name, _, domain = v.partition("@")
     return f"{name[:2]}***@{domain}" if domain else v
 
@@ -30,7 +30,7 @@ def redact(data):
             elif k.lower() in {"phone", "phone_number", "msisdn"} and isinstance(v, str):
                 out[k] = _mask_phone(v)
             elif isinstance(v, str) and _EMAIL_RE.fullmatch(v):
-                out[k] = _mask_email(v)
+                out[k] = mask_email(v)
             else:
                 out[k] = redact(v)
         return out

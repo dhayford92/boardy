@@ -5,6 +5,15 @@ Register every new model module in ORM_MODELS or its table is never created.
 from configs.settings import settings
 
 ORM_MODELS = [
+    # users
+    "src.apps.users.models.user_model",
+    "src.apps.users.models.oauth_account_model",
+    # core
+    "src.apps.core.models.workspace_model",
+    "src.apps.core.models.workspace_member_model",
+    "src.apps.core.models.workspace_invite_model",
+    "src.apps.core.models.board_model",
+    "src.apps.core.models.board_favorite_model",
     # utils
     "src.apps.utils.models.activity_model",
     # required by aerich

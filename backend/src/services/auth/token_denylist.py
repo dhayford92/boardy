@@ -51,6 +51,25 @@ class TokenDenylistService:
         r = await self._get_redis()
         return (await r.exists(f"{self.PREFIX}user:{user_id}")) > 0
 
+    # ── "Log out everywhere" without blocking future logins ──────────────────
+    # deny_all_for_user() blocks ALL tokens (incl. new ones) and only for the access-token
+    # TTL, so 30-day refresh tokens would come back to life after it expires. A cutoff
+    # timestamp revokes every token issued before now and lives as long as a refresh token.
+
+    async def revoke_tokens_issued_before_now(self, user_id: uuid.UUID) -> None:
+        r = await self._get_redis()
+        cutoff = int(datetime.now(UTC).timestamp())
+        await r.setex(f"{self.PREFIX}cutoff:{user_id}", settings.refresh_token_ttl_seconds,
+                      str(cutoff))
+
+    async def is_issued_before_cutoff(self, user_id: uuid.UUID, issued_at: int | None) -> bool:
+        r = await self._get_redis()
+        cutoff = await r.get(f"{self.PREFIX}cutoff:{user_id}")
+        if cutoff is None:
+            return False
+        # iat has 1 s resolution: a token issued in the same second as the cutoff survives.
+        return issued_at is None or int(issued_at) < int(cutoff)
+
 
 # Global singleton
 token_denylist = TokenDenylistService()
