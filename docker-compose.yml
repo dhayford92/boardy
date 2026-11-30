@@ -2,7 +2,6 @@
 #
 # Dev defaults only. For production set real secrets (see backend/.env.example) and put a
 # TLS reverse proxy in front (WebSocket upgrade on /core/api/v1/client/boards/*/ws).
-# The frontend joins this file in M1, once it no longer depends on Clerk/Convex.
 # SeaweedFS (S3-compatible) joins in M3 (ADR-010; MinIO no longer publishes Docker Hub images).
 name: boardy
 
@@ -61,6 +60,14 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+
+  frontend:
+    build: ./frontend
+    depends_on:
+      backend: { condition: service_healthy }
+    environment:
+      API_URL: http://backend:8000
+    ports: ["3000:3000"]
 
 volumes:
   pgdata:
