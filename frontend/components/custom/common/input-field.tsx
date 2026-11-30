@@ -1,12 +1,11 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Controller, type Control } from "react-hook-form";
+import { Controller, type Control, type FieldValues, type Path } from "react-hook-form";
 
-interface InputFieldProps {
-  control: Control<any>;
-  name: string;
+interface InputFieldProps<T extends FieldValues> {
+  control: Control<T>;
+  name: Path<T>;
   label: string;
   type?: string;
   placeholder?: string;
@@ -15,7 +14,11 @@ interface InputFieldProps {
   min?: number;
 }
 
-export default function InputField({
+/**
+ * Canonical InputField, made generic: react-hook-form 7.92's Control<T> is no longer
+ * assignable to Control<any>, and a generic also type-checks `name` against the form.
+ */
+export default function InputField<T extends FieldValues>({
   control,
   name,
   label,
@@ -24,7 +27,7 @@ export default function InputField({
   disabled,
   type,
   min,
-}: InputFieldProps) {
+}: InputFieldProps<T>) {
   return (
     <Controller
       control={control}

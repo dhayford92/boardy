@@ -1,17 +1,13 @@
-import { Loader } from 'lucide-react'
-import {InfoSkeletonInfo} from './info'
-import {ParticipantSkeleton} from './paticipants'
-import Toolbar from './toolbar'
+import { LoaderIcon } from "lucide-react";
+import { InfoSkeleton } from "./info";
+import { ToolbarSkeleton } from "./toolbar";
 
-function CanvasLoading() {
+export default function CanvasLoading() {
   return (
-    <main className='h-full w-full relative bg-neutral-100 touch-none flex items-center justify-center'>
-      <Loader className='h-6 w-6 text-muted-foreground animate-spin'/>
-      <InfoSkeletonInfo/>
-      <ParticipantSkeleton/>
-      <Toolbar.Skeleton/>
+    <main className="relative flex h-screen w-full touch-none items-center justify-center bg-neutral-100 dark:bg-neutral-900">
+      <LoaderIcon className="text-muted-foreground size-6 animate-spin" aria-label="Loading board" />
+      <InfoSkeleton />
+      <ToolbarSkeleton />
     </main>
-  )
+  );
 }
-
-export default CanvasLoading

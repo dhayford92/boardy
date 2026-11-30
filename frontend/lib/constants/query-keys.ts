@@ -17,6 +17,10 @@ export const queryKeys = {
     members: (id: string) => [...queryKeys.workspaces.all, "members", id] as const,
     invites: (id: string) => [...queryKeys.workspaces.all, "invites", id] as const,
   },
+  invites: {
+    all: ["invites"] as const,
+    preview: (token: string) => [...queryKeys.invites.all, "preview", token] as const,
+  },
   boards: {
     all: ["boards"] as const,
     list: (params?: Record<string, unknown>) =>

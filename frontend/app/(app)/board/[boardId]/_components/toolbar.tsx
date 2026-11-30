@@ -1,3 +1,4 @@
+"use client";
 import React from 'react'
 import ToolButton from './tool-button'
 import { Circle, MousePointer2, Pencil, Redo2, Square, StickyNote, Type, Undo2 } from 'lucide-react'
@@ -24,7 +25,7 @@ function Toolbar({
 }:ToolbarProps) {
   return (
     <div className='absolute top-[50%] -translate-y-[50%] left-2 flex flex-col gap-y-4'>
-        <div className="bg-white rounded-md p-1.5 flex gap-y-1 flex-col items-center shadow-md">
+        <div className="bg-background rounded-md p-1.5 flex gap-y-1 flex-col items-center shadow-md">
             <ToolButton
                 label='Select'
                 icon={MousePointer2}
@@ -85,7 +86,7 @@ function Toolbar({
                 }
             />
             <ToolButton
-                label='Pene'
+                label='Pen'
                 icon={Pencil}
                 onClick={()=>setCanvasState({
                     mode: CanvasMode.Pencil,
@@ -95,7 +96,7 @@ function Toolbar({
                 }
             />
         </div>
-        <div className="bg-white rounded-md p-1.5 flex flex-col items-center shadow-md">
+        <div className="bg-background rounded-md p-1.5 flex flex-col items-center shadow-md">
             <ToolButton
                 label='Undo'
                 icon={Undo2}
@@ -116,8 +117,8 @@ function Toolbar({
 export default Toolbar
 
 
-Toolbar.Skeleton = function ToolbarSkeleton(){
+export function ToolbarSkeleton() {
     return (
-        <div className='absolute top-[50%] -translate-y-[50%] left-2 flex flex-col gap-y-4 bg-white h-[360px] w-[52px] shadow-md rounded-md'/>
+        <div className='absolute top-[50%] -translate-y-[50%] left-2 flex flex-col gap-y-4 bg-background h-[360px] w-[52px] shadow-md rounded-md'/>
     )
 }

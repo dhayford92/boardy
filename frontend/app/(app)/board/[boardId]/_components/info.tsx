@@ -1,83 +1,55 @@
-"use client"
-
-import { Button } from "@/components/ui/button";
-import { api } from "@/convex/_generated/api";
-import { Id } from "@/convex/_generated/dataModel";
-import { useQuery } from "convex/react";
+"use client";
+import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { MenuIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
+import { Separator } from "@/components/ui/separator";
+import BoardActions from "@/components/custom/boards/board-actions";
+import { hasRole, useProfile, useWorkspaces } from "@/hooks/use-workspaces";
+import type { BoardDetail } from "@/lib/models";
+import { useRenameBoard } from "@/providers/rename-board-provider";
 
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
-import { Separator } from "@/components/ui/separator"
-import Image from "next/image"
-import { useRenameModel } from "@/store/use-rename-model";
-import { Action } from "@/components/actions";
-import { Menu } from "lucide-react"
-import Hint from "@/components/hint";
-
-
-interface InfoProps {
-  boardId: string;
-}
-
-
-
-
-
-function Info({ boardId }: InfoProps) {
-  const { onOpen } = useRenameModel()
-  const route = useRouter()
-  const data = useQuery(api.board.get, { id: boardId as Id<"boards">})
-
-  if(!data) return <InfoSkeletonInfo/>
+export default function Info({ board }: { board: BoardDetail }) {
+  const router = useRouter();
+  const openRename = useRenameBoard();
+  const { data: me } = useProfile();
+  const { data: workspaces } = useWorkspaces();
+  const role = workspaces?.find((w) => w.id === board.workspace_id)?.role;
+  const canManage = hasRole(role, "admin") || board.author.id === me?.id;
 
   return (
-    <div className='absolute top-2 left-2 bg-white rounded-md px-1.5 h-12 flex items-center shadow-md'>
-      <Hint label="View All Boards" side="bottom" sideOffset={10}>
-        <Button
-          onClick={()=>route.push('/')}
-          variant='board' className="px-2 relative w-36">
-            <Image src='/logo.png' alt="logo" fill className="object-cover"/>
+    <div className="bg-background absolute top-2 left-2 flex h-12 items-center rounded-md px-1.5 shadow-md">
+      <Hint label="All boards" sideOffset={10}>
+        <Button asChild variant="ghost" className="relative w-32 px-2">
+          <Link href={`/w/${board.workspace_slug}`} aria-label={`Back to ${board.workspace_name}`}>
+            <Image src="/logo.png" alt="" fill className="object-contain p-1" />
+          </Link>
         </Button>
       </Hint>
-      <Separator orientation="vertical" className="my-2"/>
-      <Hint label="Rename Board" side="bottom" sideOffset={10}>
-        <Button 
-          variant='board'
-          onClick={()=> onOpen(data._id, data.title)}
-          className="text-base font-normal px-2">
-          {data.title}
+      <Separator orientation="vertical" className="mx-1.5 my-2 !h-6" />
+      <Hint label="Rename board" sideOffset={10}>
+        <Button variant="ghost" className="px-2 text-base font-normal" onClick={() => openRename(board)}>
+          {board.title}
         </Button>
       </Hint>
-      <Separator orientation="vertical" className="my-2"/>
-      <Action
-        id={data._id}
-        title={data.title}
-        side='bottom'
-        sideOffset={10}>
-          <div>
-            <Hint label="Main Menu" side="bottom" sideOffset={10}>
-              <Button 
-                  variant='board'
-                  size='icon'>
-                  <Menu/>
-              </Button>
-            </Hint>
-          </div>
-      </Action>
+      <Separator orientation="vertical" className="mx-1.5 my-2 !h-6" />
+      <BoardActions
+        board={board}
+        canManage={canManage}
+        side="bottom"
+        sideOffset={10}
+        onDeleted={() => router.replace(`/w/${board.workspace_slug}`)}
+      >
+        <Button variant="ghost" size="icon" aria-label="Board menu">
+          <MenuIcon />
+        </Button>
+      </BoardActions>
     </div>
-  )
+  );
 }
 
-export default Info
-
-
-export function InfoSkeletonInfo() {
-  return (
-    <div className='absolute top-2 left-2 bg-white rounded-md px-1.5 h-12 flex items-center shadow-md w-[300px]'/>
-  )
+export function InfoSkeleton() {
+  return <div className="bg-background absolute top-2 left-2 flex h-12 w-[300px] items-center rounded-md shadow-md" />;
 }

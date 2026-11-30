@@ -68,7 +68,7 @@ export async function getAccessToken(): Promise<string | null> {
   const refresh = store.get(REFRESH_TOKEN_COOKIE)?.value;
   if (!refresh) return null;
   const res = await refreshTokenAction(refresh);
-  return res.error ? null : res.data.access_token;
+  return res.error !== null ? null : res.data.access_token;
 }
 
 export async function refreshTokenAction(refreshToken?: string): Promise<ActionResult<TokenResponse>> {

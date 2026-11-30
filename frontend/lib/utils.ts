@@ -1,29 +1,30 @@
-import { Camera } from "@/types/canvas";
-import { type ClassValue, clsx } from "clsx"
-import { twMerge } from "tailwind-merge"
-
-
-const COLORS = [
-  "#DC2626",
-  "#097706",
-  "#959669",
-  "#7C3AED",
-  "#DB2777"
-];
-
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
 
 export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs))
+  return twMerge(clsx(inputs));
 }
 
-export function connectionIdToColor(connectionId: number): string {
-  return COLORS[connectionId % COLORS.length];
+export const formatDate = (dateString: string): string =>
+  new Date(dateString).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+
+/** "Ada Lovelace" -> "AL" for avatar fallbacks. */
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase() || "?";
 }
 
+const PLACEHOLDER_COUNT = 10;
 
-export function pointerEventToCanvasPoint(e: React.PointerEvent, camera: Camera){
-  return {
-    x: Math.round(e.clientX) - camera.x,
-    y:Math.round(e.clientY) - camera.y,
-  }
+/** Stable placeholder art per board until real thumbnails land (M3). */
+export function boardPlaceholder(boardId: string): string {
+  let hash = 0;
+  for (const ch of boardId) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return `/placeholders/${(hash % PLACEHOLDER_COUNT) + 1}.svg`;
+}
+
+/** Only allow same-site relative redirects (`?next=` must not become an open redirect). */
+export function safeNextPath(next: string | null | undefined, fallback = "/"): string {
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
+  return next;
 }

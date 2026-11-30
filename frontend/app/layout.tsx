@@ -1,30 +1,29 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import { ConvexClientProvider } from "@/providers/convex-client-provider";
-import { Toaster } from "@/components/ui/sonner"
-import { ModalProvider } from "@/providers/modal-provider";
+import { ThemeProvider } from "@/providers/theme-provider";
+import QueryProvider from "@/providers/query-provider";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
-const inter = Inter({ subsets: ["latin"] });
+const geistSans = Geist({ variable: "--font-sans", subsets: ["latin"] });
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Boardy",
-  description: "Make it with friends and your organization",
+  title: { default: "Boardy", template: "%s · Boardy" },
+  description: "Open-source collaborative whiteboard for teams.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className={`h-screen ${inter.className}`}>
-        <ConvexClientProvider>
-          <ModalProvider/>
-          {children}
-          <Toaster />
-        </ConvexClientProvider>
+    <html lang="en" suppressHydrationWarning>
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased`}>
+        <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
+          <QueryProvider>
+            <TooltipProvider delayDuration={100}>{children}</TooltipProvider>
+            <Toaster position="top-center" />
+          </QueryProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

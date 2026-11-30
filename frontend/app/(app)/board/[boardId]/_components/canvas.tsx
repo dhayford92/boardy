@@ -1,72 +1,36 @@
-'use client'
+"use client";
+import { useCallback, useState } from "react";
+import type { BoardDetail } from "@/lib/models";
+import { CanvasMode, type Camera, type CanvasState } from "@/types/canvas";
+import Info from "./info";
+import Toolbar from "./toolbar";
 
-import React, { useCallback, useState } from 'react'
-import Info from './info'
-import Participants from './paticipants'
-import Toolbar from './toolbar'
-import { Camera, CanvasMode, CanvasState } from '@/types/canvas'
-import { useCanRedo, useCanUndo, useHistory, useMutation } from '@/liveblocks.config'
-import {CursorsPresent} from './cursors-present'
-import { pointerEventToCanvasPoint } from '@/lib/utils'
+/**
+ * Canvas shell (M1). Layers, presence, and undo/redo arrive in M2 with the Yjs document;
+ * until then the toolbar selects tools and the wheel pans an empty canvas.
+ */
+export default function Canvas({ board }: { board: BoardDetail }) {
+  const [canvasState, setCanvasState] = useState<CanvasState>({ mode: CanvasMode.None });
+  const [camera, setCamera] = useState<Camera>({ x: 0, y: 0 });
 
-
-function Canvas({
-  boardId}:{
-    boardId: string
-  }) {
-
-    const [canvasState, setCanvasState] = useState<CanvasState>({
-      mode: CanvasMode.None,
-    })
-
-    const [camera, setCamera] = useState<Camera>({x: 0, y: 0});
-
-    const history = useHistory();
-    const canUndo = useCanUndo();
-    const canRedo = useCanRedo();
-
-    const onWheel = useCallback((e: React.WheelEvent) => {
-      setCamera((camera)=> ({
-        x: camera.x - e.deltaX,
-        y: camera.y - e.deltaY
-      }))
-    }, [])
-
-    const onPointerMove = useMutation(({ setMyPresence }, e: React.PointerEvent) => {
-      e.preventDefault();
-      const current = pointerEventToCanvasPoint(e, camera);
-
-      setMyPresence({ cursor: current});
-    }, []);
-
-    const onPointerLeave =  useMutation(({ setMyPresence }) =>{
-      setMyPresence({ cursor: null});
-    }, []);
+  const onWheel = useCallback((e: React.WheelEvent) => {
+    setCamera((c) => ({ x: c.x - e.deltaX, y: c.y - e.deltaY }));
+  }, []);
 
   return (
-    <main className='h-full w-full relative bg-neutral-100 touch-none'>
-        <Info boardId={boardId}/>
-        <Participants/>
-        <Toolbar
-          canvasState={canvasState}
-          setCanvasState={setCanvasState}
-          canRedo={canRedo}
-          canUndo={canUndo}
-          undo={history.undo}
-          redo={history.redo}
-        />
-        <svg 
-          className='h-[100vh] w-[100vw]'
-          onWheel={onWheel}
-          onPointerMove={onPointerMove}
-          onPointerLeave={onPointerLeave}
-        >
-            <g>
-                <CursorsPresent/>
-            </g>
-        </svg>
+    <main className="relative h-screen w-full touch-none bg-neutral-100 dark:bg-neutral-900">
+      <Info board={board} />
+      <Toolbar
+        canvasState={canvasState}
+        setCanvasState={setCanvasState}
+        canUndo={false}
+        canRedo={false}
+        undo={() => {}}
+        redo={() => {}}
+      />
+      <svg className="h-screen w-screen" onWheel={onWheel} aria-label={`${board.title} canvas`}>
+        <g style={{ transform: `translate(${camera.x}px, ${camera.y}px)` }} />
+      </svg>
     </main>
-  )
+  );
 }
-
-export default Canvas
