@@ -1,36 +1,384 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getStroke } from "perfect-freehand";
+import { EyeIcon, LoaderIcon, WifiOffIcon } from "lucide-react";
+import { useBoardConnection } from "@/hooks/use-board-connection";
+import { useLayerIds, useLayers, usePeers, useUndoState } from "@/hooks/use-board-store";
+import { useProfile } from "@/hooks/use-workspaces";
+import {
+  PALETTE,
+  boundsOf,
+  colorForUser,
+  intersecting,
+  pointerToCanvas,
+  resizeBounds,
+  svgPathFromStroke,
+} from "@/lib/board/geometry";
+import {
+  deleteLayers,
+  insertLayer,
+  newLayer,
+  pathFromPoints,
+  reorderLayers,
+  setFill,
+  translateLayers,
+  updateLayer,
+} from "@/lib/board/mutations";
 import type { BoardDetail } from "@/lib/models";
-import { CanvasMode, type Camera, type CanvasState } from "@/types/canvas";
+import { CanvasMode, LayerType, type Camera, type CanvasState, type Point, type Side, type XYWH } from "@/types/canvas";
 import Info from "./info";
+import { LayerPreview } from "./layers/layer-preview";
+import { CursorsPresence, Participants } from "./presence";
+import { SelectionBox } from "./selection-box";
+import { SelectionTools } from "./selection-tools";
 import Toolbar from "./toolbar";
 
-/**
- * Canvas shell (M1). Layers, presence, and undo/redo arrive in M2 with the Yjs document;
- * until then the toolbar selects tools and the wheel pans an empty canvas.
- */
-export default function Canvas({ board }: { board: BoardDetail }) {
-  const [canvasState, setCanvasState] = useState<CanvasState>({ mode: CanvasMode.None });
-  const [camera, setCamera] = useState<Camera>({ x: 0, y: 0 });
+const CURSOR_THROTTLE_MS = 32;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 4;
 
-  const onWheel = useCallback((e: React.WheelEvent) => {
-    setCamera((c) => ({ x: c.x - e.deltaX, y: c.y - e.deltaY }));
+/** Realtime board canvas. Key this component by board id (one Yjs doc per mount). */
+export default function Canvas({ board }: { board: BoardDetail }) {
+  const { doc, store, undoManager, provider, status, synced, role } = useBoardConnection(board.id);
+  const layerIds = useLayerIds(store);
+  const layers = useLayers(store);
+  const peers = usePeers(provider);
+  const { canUndo, canRedo } = useUndoState(undoManager);
+  const { data: me } = useProfile();
+  const myColor = me ? colorForUser(me.id) : "#2563eb";
+  const readOnly = role !== null && role !== "editor";
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [canvasState, setCanvasState] = useState<CanvasState>({ mode: CanvasMode.None });
+  const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, zoom: 1 });
+  const [selected, setSelected] = useState<string[]>([]);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [fill, setFillColor] = useState(PALETTE[0]);
+  const [pencilDraft, setPencilDraft] = useState<number[][] | null>(null);
+  const lastCursorSent = useRef(0);
+
+  // Layers deleted by someone else drop out of our selection automatically.
+  const selection = useMemo(() => selected.filter((id) => layers.has(id)), [selected, layers]);
+  const selectionBounds = useMemo(
+    () => boundsOf(selection.map((id) => layers.get(id)!).filter(Boolean)),
+    [selection, layers],
+  );
+
+  // ==== presence ===========================================================
+  useEffect(() => {
+    provider?.awareness.setLocalStateField("user", { color: myColor }); // id/name set by the server
+  }, [provider, myColor]);
+  useEffect(() => {
+    provider?.awareness.setLocalStateField("selection", selection);
+  }, [provider, selection]);
+
+  const sendCursor = useCallback(
+    (cursor: Point | null) => {
+      const now = performance.now();
+      if (cursor && now - lastCursorSent.current < CURSOR_THROTTLE_MS) return;
+      lastCursorSent.current = now;
+      provider?.awareness.setLocalStateField("cursor", cursor);
+    },
+    [provider],
+  );
+
+  const peerOutlines = useMemo(() => {
+    const map = new Map<string, string>();
+    peers.forEach((p) => p.selection?.forEach((id) => p.user?.color && map.set(id, p.user.color)));
+    return map;
+  }, [peers]);
+
+  // ==== camera: wheel pans, ctrl/cmd + wheel zooms at the pointer ===========
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault(); // stop browser zoom/scroll; needs a non-passive native listener
+      if (e.ctrlKey || e.metaKey) {
+        setCamera((c) => {
+          const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, c.zoom * (1 - e.deltaY * 0.0015)));
+          return { zoom, x: e.clientX - ((e.clientX - c.x) * zoom) / c.zoom, y: e.clientY - ((e.clientY - c.y) * zoom) / c.zoom };
+        });
+      } else {
+        setCamera((c) => ({ ...c, x: c.x - e.deltaX, y: c.y - e.deltaY }));
+      }
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
   }, []);
 
+  // ==== actions ============================================================
+  /** Run a discrete edit as its own undo step (captureTimeout is infinite; see the hook). */
+  const discrete = useCallback(
+    (edit: () => void) => {
+      undoManager.stopCapturing();
+      edit();
+      undoManager.stopCapturing();
+    },
+    [undoManager],
+  );
+
+  const removeSelection = useCallback(() => {
+    if (readOnly || selection.length === 0) return;
+    discrete(() => deleteLayers(doc, selection));
+    setSelected([]);
+  }, [discrete, doc, readOnly, selection]);
+
+  const undo = useCallback(() => undoManager.undo(), [undoManager]);
+  const redo = useCallback(() => undoManager.redo(), [undoManager]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.closest("input, textarea, [contenteditable='true'], [role='dialog']")) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === "Delete" || e.key === "Backspace") removeSelection();
+      else if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        if (!readOnly) undo();
+      } else if (mod && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) {
+        e.preventDefault();
+        if (!readOnly) redo();
+      } else if (e.key === "Escape") {
+        setSelected([]);
+        setEditingId(null);
+        setCanvasState({ mode: CanvasMode.None });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [removeSelection, undo, redo, readOnly]);
+
+  // ==== pointer state machine ===============================================
+  const onBackgroundPointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    svgRef.current?.setPointerCapture(e.pointerId);
+    const point = pointerToCanvas(e, camera);
+    setEditingId(null);
+    undoManager.stopCapturing(); // each gesture is its own undo step
+
+    if (canvasState.mode === CanvasMode.Inserting) {
+      if (!readOnly) {
+        let id: string | null = null;
+        discrete(() => (id = insertLayer(doc, newLayer(canvasState.layerType, point, fill))));
+        if (id) setSelected([id]);
+      }
+      setCanvasState({ mode: CanvasMode.None });
+      return;
+    }
+    if (canvasState.mode === CanvasMode.Pencil) {
+      if (!readOnly) setPencilDraft([[point.x, point.y, e.pressure || 0.5]]);
+      return;
+    }
+    if (!e.shiftKey) setSelected([]);
+    setCanvasState({ mode: CanvasMode.Pressing, origin: point });
+  };
+
+  const onLayerPointerDown = useCallback(
+    (e: React.PointerEvent, id: string) => {
+      if (canvasState.mode === CanvasMode.Pencil || canvasState.mode === CanvasMode.Inserting) return; // let it reach the canvas
+      if (e.button !== 0 || editingId === id) return; // clicks inside the text being edited
+      e.stopPropagation();
+      svgRef.current?.setPointerCapture(e.pointerId);
+      undoManager.stopCapturing();
+      setEditingId(null);
+      setSelected((prev) => (prev.includes(id) ? prev : e.shiftKey ? [...prev, id] : [id]));
+      if (!readOnly) setCanvasState({ mode: CanvasMode.Translating, current: pointerToCanvas(e, camera) });
+    },
+    [camera, canvasState.mode, editingId, readOnly, undoManager],
+  );
+
+  const onResizeStart = useCallback(
+    (corner: Side, initialBounds: XYWH) => {
+      if (readOnly) return;
+      undoManager.stopCapturing();
+      const layer = layers.get(selection[0]);
+      setCanvasState({
+        mode: CanvasMode.Resizing,
+        initialBounds,
+        corner,
+        initialPoints: layer?.type === LayerType.Path ? layer.points : undefined,
+      });
+    },
+    [layers, readOnly, selection, undoManager],
+  );
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    const point = pointerToCanvas(e, camera);
+    sendCursor(point);
+    switch (canvasState.mode) {
+      case CanvasMode.Pressing:
+        if (Math.hypot(point.x - canvasState.origin.x, point.y - canvasState.origin.y) > 5 / camera.zoom) {
+          setCanvasState({ mode: CanvasMode.SelectionNet, origin: canvasState.origin, current: point });
+        }
+        break;
+      case CanvasMode.SelectionNet:
+        setCanvasState({ ...canvasState, current: point });
+        setSelected(intersecting(layerIds, layers, canvasState.origin, point));
+        break;
+      case CanvasMode.Translating:
+        translateLayers(doc, selection, point.x - canvasState.current.x, point.y - canvasState.current.y);
+        setCanvasState({ mode: CanvasMode.Translating, current: point });
+        break;
+      case CanvasMode.Resizing: {
+        const next = resizeBounds(canvasState.initialBounds, canvasState.corner, point);
+        const { initialBounds: init, initialPoints } = canvasState;
+        const points = initialPoints?.map(([x, y, p]) => [
+          init.width ? (x * next.width) / init.width : x,
+          init.height ? (y * next.height) / init.height : y,
+          p,
+        ]);
+        updateLayer(doc, selection[0], points ? { ...next, points } : next);
+        break;
+      }
+      case CanvasMode.Pencil:
+        if (pencilDraft && e.buttons === 1) setPencilDraft([...pencilDraft, [point.x, point.y, e.pressure || 0.5]]);
+        break;
+    }
+  };
+
+  const onPointerUp = () => {
+    if (canvasState.mode === CanvasMode.Pencil) {
+      if (pencilDraft) {
+        const layer = pathFromPoints(pencilDraft, fill === "#ffffff" ? "#1f2937" : fill);
+        if (layer) discrete(() => insertLayer(doc, layer));
+        setPencilDraft(null);
+      }
+      return; // stay in pencil mode for the next stroke
+    }
+    setCanvasState({ mode: CanvasMode.None });
+    undoManager.stopCapturing();
+  };
+
+  const onDoubleClick = useCallback(
+    (id: string) => {
+      const layer = layers.get(id);
+      if (readOnly || !layer || (layer.type !== LayerType.Text && layer.type !== LayerType.Note)) return;
+      undoManager.stopCapturing(); // the editing session becomes one undo step
+      setSelected([id]);
+      setEditingId(id);
+    },
+    [layers, readOnly, undoManager],
+  );
+
+  // Pointer capture on the <svg> retargets click/dblclick to the svg itself, so a layer's own
+  // onDoubleClick never fires: hit-test the topmost text/note under the pointer instead.
+  const onSvgDoubleClick = (e: React.MouseEvent) => {
+    const p = pointerToCanvas(e, camera);
+    const hit = [...layerIds].reverse().find((id) => {
+      const l = layers.get(id);
+      return l && p.x >= l.x && p.x <= l.x + l.width && p.y >= l.y && p.y <= l.y + l.height;
+    });
+    if (hit) onDoubleClick(hit);
+  };
+
+  const onTextChange = useCallback((id: string, value: string) => updateLayer(doc, id, { value }), [doc]);
+  const endEditing = useCallback(() => {
+    undoManager.stopCapturing();
+    setEditingId(null);
+  }, [undoManager]);
+
+  const cursor =
+    canvasState.mode === CanvasMode.Pencil || canvasState.mode === CanvasMode.Inserting ? "crosshair" : "default";
+
   return (
-    <main className="relative h-screen w-full touch-none bg-neutral-100 dark:bg-neutral-900">
+    <main className="relative h-screen w-full touch-none overflow-hidden bg-neutral-100 select-none dark:bg-neutral-900">
       <Info board={board} />
+      <Participants peers={peers} me={me ? { id: me.id, name: me.full_name, color: myColor } : null} />
       <Toolbar
         canvasState={canvasState}
         setCanvasState={setCanvasState}
-        canUndo={false}
-        canRedo={false}
-        undo={() => {}}
-        redo={() => {}}
+        canUndo={canUndo && !readOnly}
+        canRedo={canRedo && !readOnly}
+        undo={undo}
+        redo={redo}
+        readOnly={readOnly}
       />
-      <svg className="h-screen w-screen" onWheel={onWheel} aria-label={`${board.title} canvas`}>
-        <g style={{ transform: `translate(${camera.x}px, ${camera.y}px)` }} />
+      {selectionBounds && !readOnly && canvasState.mode === CanvasMode.None && !editingId && (
+        <SelectionTools
+          bounds={selectionBounds}
+          camera={camera}
+          onColor={(c) => {
+            setFillColor(c);
+            discrete(() => setFill(doc, selection, c));
+          }}
+          onFront={() => discrete(() => reorderLayers(doc, selection, "front"))}
+          onBack={() => discrete(() => reorderLayers(doc, selection, "back"))}
+          onDelete={removeSelection}
+        />
+      )}
+      <ConnectionBanner status={status} synced={synced} readOnly={readOnly} />
+
+      <svg
+        ref={svgRef}
+        className="h-screen w-screen"
+        style={{ cursor }}
+        aria-label={`${board.title} canvas`}
+        onPointerDown={onBackgroundPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onDoubleClick={onSvgDoubleClick}
+        onPointerLeave={() => sendCursor(null)}
+      >
+        <g style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0" }}>
+          {layerIds.map((id) => (
+            <LayerPreview
+              key={id}
+              id={id}
+              store={store}
+              outline={peerOutlines.get(id)}
+              editing={editingId === id}
+              onPointerDown={onLayerPointerDown}
+              onTextChange={onTextChange}
+              onEditEnd={endEditing}
+            />
+          ))}
+          {selectionBounds && (
+            <SelectionBox
+              bounds={selectionBounds}
+              zoom={camera.zoom}
+              showHandles={selection.length === 1 && !readOnly}
+              onResizeStart={onResizeStart}
+            />
+          )}
+          {canvasState.mode === CanvasMode.SelectionNet && (
+            <rect
+              className="fill-blue-500/5 stroke-blue-500"
+              strokeWidth={1 / camera.zoom}
+              x={Math.min(canvasState.origin.x, canvasState.current.x)}
+              y={Math.min(canvasState.origin.y, canvasState.current.y)}
+              width={Math.abs(canvasState.origin.x - canvasState.current.x)}
+              height={Math.abs(canvasState.origin.y - canvasState.current.y)}
+            />
+          )}
+          {pencilDraft && pencilDraft.length > 1 && (
+            <path d={svgPathFromStroke(getStroke(pencilDraft, { size: 12, thinning: 0.5, smoothing: 0.5, streamline: 0.5 }))} fill={fill === "#ffffff" ? "#1f2937" : fill} />
+          )}
+          <CursorsPresence peers={peers} camera={camera} />
+        </g>
       </svg>
     </main>
+  );
+}
+
+function ConnectionBanner({ status, synced, readOnly }: { status: ReturnType<typeof useBoardConnection>["status"]; synced: boolean; readOnly: boolean }) {
+  let text: string | null = null;
+  let Icon = LoaderIcon;
+  if (status.kind === "closed") {
+    text = status.reason;
+    Icon = WifiOffIcon;
+  } else if (status.kind === "reconnecting") text = "Reconnecting… your changes are kept and will sync.";
+  else if (!synced) text = "Connecting…";
+  else if (readOnly) {
+    text = "View only";
+    Icon = EyeIcon;
+  }
+  if (!text) return null;
+  const spinning = Icon === LoaderIcon;
+  return (
+    <div role="status" className="bg-background absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border px-3 py-2 text-sm shadow-md">
+      <Icon className={spinning ? "size-4 animate-spin" : "size-4"} />
+      {text}
+    </div>
   );
 }

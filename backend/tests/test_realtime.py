@@ -256,3 +256,40 @@ def test_duplicate_copies_live_content(client, outbox, fast_rooms):
         copy = client.post(f"{BOARDS}/{board_id}/duplicate", headers=owner["headers"]).json()
     with _connect(client, owner["headers"], copy["id"]) as ws:
         assert YClient(ws).handshake().layers["shape"] == {"type": "ellipse"}
+
+
+# ==== jobs ===================================================================
+
+def test_compaction_job_folds_orphaned_updates(client, outbox):
+    """Leftover log rows (e.g. after a crash) are folded into the snapshot by the job."""
+    from pycrdt import Doc as YDoc
+
+    from src.apps.core.models.board_document_model import (
+        BoardDocumentModel,
+        BoardDocumentUpdateModel,
+    )
+    from src.services.realtime.document_store import DocumentStore
+    from src.services.realtime.realtime_scheduler import RealtimeScheduler
+
+    owner = register(client)
+    board_id = uuid.UUID(_board(client, owner))
+    doc = YDoc()
+    layers = doc.get("layers", type=Map)
+    updates = []
+    for i in range(3):
+        before = doc.get_state()
+        layers[f"k{i}"] = i
+        updates.append(doc.get_update(before))
+
+    async def scenario():
+        await DocumentStore.append(board_id, updates)  # rows with no live room
+        await RealtimeScheduler.compact_idle_documents()
+        rows = await BoardDocumentUpdateModel.filter(board_id=board_id).count()
+        snapshot = await BoardDocumentModel.get(board_id=board_id)
+        check = YDoc()
+        check.apply_update(bytes(snapshot.snapshot))
+        return rows, dict(check.get("layers", type=Map))
+
+    rows, content = client.portal.call(scenario)  # run on the app's event loop / DB connection
+    assert rows == 0
+    assert content == {"k0": 0, "k1": 1, "k2": 2}

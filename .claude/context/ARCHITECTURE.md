@@ -85,7 +85,7 @@ TanStack Query 5 · react-hook-form + zod 4 · sonner · next-themes · date-fns
 | `/w/[slug]` | `(app)` | yes | board grid (`?search=`, `?favorites=true`) |
 | `/w/[slug]/members` | `(app)` | yes | members, roles, transfer, remove, pending invites (admin) |
 | `/w/[slug]/settings` | `(app)` | yes | rename (admin), leave, delete (owner, not personal) |
-| `/board/[boardId]` | `(app)` | yes | canvas shell: info bar, toolbar, pan |
+| `/board/[boardId]` | `(app)` | yes | realtime canvas (M2b) |
 | `/settings/profile` | `(app)` | yes | name, password (set/change), delete account |
 | `/invite/[token]` | `(app)` | yes (signed-out → `/login?next=`) | preview + accept |
 
@@ -102,6 +102,17 @@ Protection: `proxy.ts` only (ADR-012). `next` redirects are restricted to same-s
   `invite-dialog`, `members-panel`, `workspace-settings`), `profile/profile-settings`,
   `common/input-field` (generic).
 
+## Realtime canvas (M2b, ADR-013/014)
+- `hooks/use-board-connection.ts`: Y.Doc, y-websocket provider (fresh ticket per connect,
+  backoff, permanent close codes, `disableBc`), `BoardStore`, per-user `Y.UndoManager`.
+- `lib/board/store.ts` (snapshot store, `LOCAL_ORIGIN`), `mutations.ts` (all doc writes, one
+  transaction each), `geometry.ts` (resize, hit testing, stroke paths, colours).
+- `hooks/use-board-store.ts`: `useLayerIds`, `useLayer`, `useLayers`, `usePeers`, `useUndoState`.
+- `app/(app)/board/[boardId]/_components/`: `canvas.tsx` (pointer state machine, camera,
+  shortcuts, presence), `layers/layer-preview.tsx`, `selection-box.tsx`, `selection-tools.tsx`,
+  `presence.tsx` (cursors, participants), `toolbar.tsx`, `info.tsx`. `Canvas` is keyed by
+  board id (one doc per mount).
+
 ## State boundaries
 | State | Where |
 |-------|-------|
@@ -109,7 +120,9 @@ Protection: `proxy.ts` only (ADR-012). `next` redirects are restricted to same-s
 | current workspace | derived: `useCurrentWorkspace()` = workspaces query + `[slug]` param |
 | rename-board dialog | React Context (`providers/rename-board-provider`) |
 | search / favourites filter | URL search params |
-| canvas mode, camera | local state in `Canvas` |
+| board content (layers, order) | **shared realtime doc** (Yjs) via `BoardStore` + `useSyncExternalStore` |
+| cursors, selections, identity | Yjs awareness (ephemeral; identity stamped by the server) |
+| canvas mode, camera, selection, editing id | local state in `Canvas` |
 
 ## Data-fetch flow
 `hooks/apiFetch` (Bearer from httpOnly cookie via `getAccessToken`, normalized `ApiError`) →

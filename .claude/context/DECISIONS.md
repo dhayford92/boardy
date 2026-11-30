@@ -3,6 +3,31 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-014: Canvas client design (M2b)
+- **Date:** 2026-11-30
+- **Status:** accepted
+- **Decisions:**
+  - **Doc shape:** `layers: Y.Map<id, Y.Map>` (one Y.Map per layer, so concurrent edits to
+    different properties merge) + `layer_order: Y.Array<id>`. Colours are hex strings.
+    **Text is a plain string (last writer wins), not Y.Text.** Two people typing in the same note
+    at once overwrite each other; upgrading to Y.Text later is a contained change.
+  - **Rendering:** SVG with a `BoardStore` snapshot (useSyncExternalStore). Unchanged layers
+    keep their identity, so only changed layer components re-render. Cap 5 000 layers
+    (docs section 13).
+  - **Undo = per user, per gesture:** `Y.UndoManager` tracks only `LOCAL_ORIGIN` transactions;
+    `captureTimeout = ∞` with explicit `stopCapturing()` at every gesture/action boundary.
+    Time-based grouping (400 ms) split a drag with a pause into several undo steps (found in
+    browser testing).
+  - **No BroadcastChannel** (`disableBc: true`): same-browser tabs otherwise exchanged presence
+    directly, bypassing the server's verified identity and role checks.
+  - Pointer capture on the `<svg>` retargets click/dblclick to the svg, so double-click-to-edit
+    hit-tests at the svg level.
+  - Pen strokes: `perfect-freehand` (MIT); points are stored relative to the layer origin and
+    scaled on resize.
+  - Ctrl/Cmd+wheel zoom needs a native non-passive `wheel` listener (React's is passive).
+  - Inline text editing stops keydown propagation; Escape ends editing explicitly.
+- **Consequences:** Same-user tabs show one avatar ("you"). The other tabs' cursors are still drawn.
+
 ## ADR-013: Realtime server details (M2a)
 - **Date:** 2026-11-30
 - **Status:** accepted

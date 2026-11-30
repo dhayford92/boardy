@@ -9,10 +9,11 @@ as Miro, with its own name and look. Teams organise boards in workspaces and co-
 infinite canvas with live cursors. The most important property is real-time co-editing that
 never loses work.
 
-**Current state (2026-11-30):** M1 done (in review). Self-hosted with `docker compose up`:
+**Current state (2026-11-30):** M2 done (in review): realtime collaborative canvas.
+M1 (below) done. Self-hosted with `docker compose up`:
 accounts (email + optional GitHub/Google), workspaces with members/invites/roles, boards
-(create, rename, duplicate, delete, search, favourites, private/workspace visibility). The board
-page is a canvas shell: drawing, saving and live presence arrive in M2. Design:
+(create, rename, duplicate, delete, search, favourites, private/workspace visibility). Boards
+are live: shapes, notes, text, pen, undo/redo, cursors, saved to Postgres. Design:
 `docs/ARCHITECTURE.md`.
 
 ## Users & roles
@@ -25,7 +26,7 @@ page is a canvas shell: drawing, saving and live presence arrive in M2. Design:
 1. Sign up / sign in: email+password, or GitHub/Google when configured.
 2. Create a workspace, or join one by accepting an emailed invite.
 3. Board lifecycle: create, rename, favourite, search, delete.
-4. Real-time co-editing of the canvas, with presence (M2).
+4. Real-time co-editing of the canvas, with presence.
 5. Sharing a board with roles or links (M3).
 6. Comments, templates, export (M4).
 

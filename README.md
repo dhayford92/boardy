@@ -52,9 +52,9 @@ docs/       architecture + design docs
 | Milestone | Scope | Status |
 |-----------|-------|--------|
 | M0 | Monorepo, backend skeleton, compose, CI, licence | ✅ done |
-| M1 | Accounts (email + GitHub/Google), workspaces, invites, boards CRUD/search/favourites | ✅ in review |
-| M2 | Realtime canvas: shapes, text, notes, pen, select/resize, layers, undo/redo, presence → **v0.1** | next |
-| M3 | Connectors, frames, image upload, board sharing roles + links → v0.2 | |
+| M1 | Accounts (email + GitHub/Google), workspaces, invites, boards CRUD/search/favourites | ✅ done |
+| M2 | Realtime canvas: shapes, text, notes, pen, select/resize, layers, undo/redo, presence → **v0.1** | ✅ in review |
+| M3 | Connectors, frames, image upload, board sharing roles + links → v0.2 | next |
 | M4 | Comments, templates, PNG/PDF/SVG export → v0.3 | |
 
 ## Contributing

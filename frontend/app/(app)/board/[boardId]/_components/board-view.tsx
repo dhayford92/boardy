@@ -26,5 +26,5 @@ export default function BoardView() {
       </div>
     );
   }
-  return <Canvas board={board.data} />;
+  return <Canvas key={board.data.id} board={board.data} />; // one Yjs doc per board mount
 }

@@ -24,8 +24,10 @@ class RealtimeScheduler:
     async def compact_idle_documents() -> None:
         """Fold leftover update rows into snapshots for boards with no live room (live rooms
         compact themselves when they close). Leftovers mean a crash or a forced shutdown."""
-        board_ids = await BoardDocumentUpdateModel.all().distinct().limit(COMPACT_BATCH) \
-            .values_list("board_id", flat=True)
+        # order_by replaces the model's default ordering (created_at): Postgres rejects
+        # SELECT DISTINCT board_id ... ORDER BY created_at.
+        board_ids = await BoardDocumentUpdateModel.all().distinct().order_by("board_id") \
+            .limit(COMPACT_BATCH).values_list("board_id", flat=True)
         for board_id in board_ids:
             if board_id in room_manager.rooms:
                 continue

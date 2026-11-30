@@ -4,6 +4,27 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-11-30 (M2b: realtime canvas)
+- `useBoardConnection`: Y.Doc + y-websocket 3.1 (`shouldReconnect` off, fresh ticket per
+  connect, backoff to 10 s, permanent stop on 4403/4404/4413/4429, `disableBc`), BoardStore,
+  per-user UndoManager.
+- Canvas: rectangle, ellipse, text, sticky note, pen (perfect-freehand); select, shift-select,
+  selection net, move, 8-handle resize (paths scale); colour palette, bring to front / send to
+  back, delete; undo/redo (buttons + Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y); pan (wheel), zoom
+  (Ctrl/Cmd+wheel at the pointer); double-click to edit text/notes; live cursors with verified
+  names, peers' selection outlines, participants; connection banner (connecting /
+  reconnecting / closed reason / view only). Read-only mode for non-editors.
+- `types/canvas.ts` rewritten (string-enum layer types, hex colours, camera zoom, Presence).
+- Backend fix: `compact_idle_documents` crashed (`SELECT DISTINCT … ORDER BY created_at`).
+  Fixed with `order_by("board_id")` plus a regression test (52 tests).
+- Browser-verified (production build against the compose backend, two tabs): insert; resize;
+  undo of a whole drag; redo; pen; colour; delete + undo; zoom anchored at the pointer
+  (browser zoom prevented); pan; note editing with non-ASCII text + Escape; persistence across
+  reload; cross-tab sync of moves, notes and text; cursor label "Una Friend" (server-verified).
+  Bugs found and fixed during that run: dblclick never reached layers (pointer capture);
+  BroadcastChannel bypassed the server; undo split drags; Escape swallowed while editing;
+  duplicate accessible name; own avatar initials.
+
 ## 2026-11-30 (M2a: realtime backend)
 - Migration `2_…_m2_board_documents`: `board_documents` (snapshot) + `board_document_updates` (log).
 - `POST …/boards/{board_id}/realtime-ticket` and `WS …/boards/{board_id}/ws` (y-websocket
