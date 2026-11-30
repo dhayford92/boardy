@@ -1,25 +1,26 @@
 # API — Boardy
 
-> Endpoint inventory, contracts, and auth requirements. Must match the code exactly.
+> Endpoint inventory, contracts, and auth requirements. Must match the routers exactly.
 > Update in the same task as any route change.
 
-**Current backend: Convex functions + one Next.js route handler (prototype).** The target
-FastAPI surface is in `docs/ARCHITECTURE.md` §6. It is not built yet, and this file will be
-rewritten as each router lands (M1+).
+## Conventions
+- URL: `/{domain}/api/v1/{persona}/{feature}`. The persona is always `client`.
+- Success `{message, data?}`; list `{data, current_page, page_limit, total_count}`; errors via
+  `HTTPException` → `{detail}` + `X-Error-Code` header; snake_case, ISO-8601 UTC.
 
-## Convex functions
-| Function | Kind | Auth | Purpose |
-|----------|------|------|---------|
-| `board.create` | mutation | Clerk identity | create board in org |
-| `board.remove` | mutation | Clerk identity | delete board (+ its favourites) |
-| `board.update` | mutation | Clerk identity | rename |
-| `board.favorite` / `board.unfavorite` | mutation | Clerk identity | toggle favourite |
-| `board.get` | query | — | single board by id |
-| `boards.get` | query | Clerk identity | list org boards (search / favourites filter) |
+## Backend (FastAPI)
+| Method | Path | Auth | Rate limit | Purpose | Consumed by (web) |
+|--------|------|------|------------|---------|-------------------|
+| GET | `/health` | public | default | `{status, version, checks:{database, redis}}`; 200 or 503 | compose healthcheck, CI |
+| GET | `/utils/api/v1/platform/ping` | public | default | liveness of utils sub-app | — |
 
-## Next.js route handlers
-| Method | Path | Auth | Purpose |
-|--------|------|------|---------|
-| POST | `/api/liveblocks-auth` | Clerk session; board.orgId must match | issue Liveblocks room session. **Contains a hard-coded secret key: rotate it** |
+The target surface is in `docs/ARCHITECTURE.md` section 6.
+
+## Legacy (frontend, removed in M1/M2)
+| Function / route | Kind | Purpose |
+|------------------|------|---------|
+| `board.create/remove/update/favorite/unfavorite` | Convex mutation | board CRUD + favourites |
+| `board.get`, `boards.get` | Convex query | single board / org list with search + favourites |
+| `POST /api/liveblocks-auth` | Next route | Liveblocks session (secret from env) |
 
 _Last updated: 2026-11-30_

@@ -458,9 +458,9 @@ Follows the conventions (`HTTPException` + `X-Error-Code`, stdlib logger, Sentry
   endpoints.
 - **Secrets:** `.env` is never committed and `.env.example` has placeholders only. CI runs
   gitleaks.
-- **Historical leak:** the prototype committed a Liveblocks secret key in commit `36aaec4`.
+- **Historical leak:** the prototype committed a Liveblocks secret key (commits `36aaec4`, `51c29d6`).
   Since M0 the code reads `LIVEBLOCKS_SECRET_KEY` from the environment. The old key must be
-  rotated (owner action); that commit is allowlisted in `.gitleaks.toml`.
+  rotated (owner action); those commits are allowlisted in `.gitleaks.toml`.
 
 ---
 

@@ -2,5 +2,8 @@
 useDefault = true
 
 [allowlist]
-description = "Historical leak, key rotated (see SECURITY.md). Only this commit is allowlisted."
-commits = ["36aaec48a7811b6bfed50d3686218816748bfee4"]
+description = "Historical leak, key rotated (see SECURITY.md). Only these commits are allowlisted."
+commits = [
+  "36aaec48a7811b6bfed50d3686218816748bfee4",  # original commit
+  "51c29d66441707dc08fb579d4d12b3182906b83e",  # same key, carried over by the frontend/ move
+]

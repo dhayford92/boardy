@@ -3,25 +3,51 @@
 > System design as it currently IS. The target design for the rewrite is in
 > `docs/ARCHITECTURE.md`. This file is rewritten section by section as milestones land.
 
-## Current stack (prototype on `main`)
-- Next.js 14 App Router (npm), Tailwind v3, shadcn/ui, Zustand (rename modal).
-- **Convex** for data (`convex/`), **Clerk** for auth + organisations (`middleware.ts`),
-  **Liveblocks** for presence (`liveblocks.config.ts`, `app/api/liveblocks-auth/route.ts`).
-- There is no backend of our own and no background jobs.
+## Repo layout
+- `backend/`: FastAPI + Tortoise ORM + Aerich (canonical structure; ADR-008 deviations).
+- `frontend/`: the legacy Next.js prototype (still Convex/Clerk/Liveblocks).
+- `docker-compose.yml`: postgres, redis, minio (+ `minio-init` creates bucket `boardy`),
+  mailpit, backend. The frontend is not in compose until M1. Host ports for Postgres and Redis
+  are set by `POSTGRES_PORT` / `REDIS_PORT` (root `.env`).
+- `.github/workflows/ci.yml`: backend lint/migrate/test, Docker build, gitleaks.
 
-## Route / page map (current)
+# Backend (M0 skeleton)
+
+## Stack
+FastAPI · Tortoise ORM + Aerich · PostgreSQL 16 · Redis 7 · APScheduler · SlowAPI ·
+python-jose · bcrypt · Resend (pluggable backend planned for M1) · boto3 (S3-compatible;
+reworked in M3) · Sentry (optional).
+
+## Components
+- `/users`: no routers yet (auth lands in M1).
+- `/core`: no routers yet.
+- `/utils`: `platform_router` (`/platform/ping`).
+- `main.py`: `/health` (database + redis checks; 503 when degraded). Middleware: RequestID,
+  GZip, CORS (`FRONTEND_BASE_URL`, plus localhost in DEBUG), SlowAPI.
+- Services present from the scaffold, not used yet: `auth` (JWT, password, denylist),
+  `activity`, `email` (Resend), `storage` (boto3).
+- `src/libs/base_model.py`: `TimestampedModel` abstract base.
+- `src/libs/auth.py`: `CurrentUser`, `CurrentClientUser` (single persona).
+
+## Config safety
+`configs/settings.py` refuses to start when `DEBUG=false` and `API_SECRET_KEY` is the default
+or shorter than 32 characters.
+
+## Background jobs
+None registered yet.
+
+## Authorization model
+Persona guard `client` only (ADR-008). Workspace/board roles arrive in M1.
+
+# Frontend (legacy, unchanged except env)
+
 | Route | Purpose |
 |-------|---------|
 | `/` (`app/(dashboard)`) | org sidebar, board grid, search, favourites |
 | `/board/[boardId]` | canvas shell: info, participants, toolbar, cursors |
-| `/api/liveblocks-auth` | Liveblocks session endpoint |
+| `/api/liveblocks-auth` | Liveblocks session endpoint (secret from `LIVEBLOCKS_SECRET_KEY`) |
 
-## Canvas (current)
-- Types in `types/canvas.ts` (LayerType, CanvasMode, Camera, Color).
-- Liveblocks presence carries only `cursor`. The Storage type is empty, so **no layers are
-  saved yet**.
-
-## Target
-See `docs/ARCHITECTURE.md`. Status: designing. Milestones are in ADR-006.
+Canvas types are in `frontend/types/canvas.ts`. Liveblocks presence carries only `cursor`, and
+no layers are saved.
 
 _Last updated: 2026-11-30_

@@ -3,6 +3,54 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-009: MIT licence
+- **Date:** 2026-11-30
+- **Status:** accepted
+- **Decision:** Boardy is released under the MIT licence (`LICENSE`).
+- **Alternatives:** AGPL-3.0, which would force anyone hosting a modified version to publish
+  their changes. Rejected in favour of maximum adoption.
+- **Consequences:** Anyone may run a closed hosted fork.
+
+## ADR-008: Accepted deviations from the shared conventions
+- **Date:** 2026-11-30
+- **Status:** accepted (owner approved Q3–Q9 in `docs/ARCHITECTURE.md` section 16)
+- **Decision:**
+  - **Authz:** a single `client` persona plus fixed-enum workspace roles
+    (owner/admin/member) and board roles (editor/commenter/viewer), checked in
+    `BoardAccessService` / `WorkspaceAccessService`. This is not one of the three canonical
+    models.
+  - **Email:** pluggable `MAIL_BACKEND=smtp|resend|console` (built in M1).
+  - **Storage:** private bucket, presigned PUT/GET, `{board_id}/{uuid}.{ext}` keys, and a
+    configurable endpoint (built in M3).
+  - **Deploy:** root `docker-compose.yml` is the primary run path. Bare-metal stays
+    documented.
+  - **Deps:** dropped `pandas`, `numpy`, `reportlab`, `requests` and `aiosqlite`.
+  - **Models:** every domain model extends the `TimestampedModel` abstract base
+    (`backend/src/libs/base_model.py`).
+  - **Frontend:** the `(app)` route group with `/w/[slug]` and `/board/[id]` replaces the
+    `portal/` prefix.
+  - **Scaffold pruning:** removed the admin persona, the roles table and seeder, the example
+    resource, notifications, phone-based client auth and the `random`-based code generators.
+- **Consequences:** These are project-level deviations. If any proves generally better, propose
+  it as a change to the shared conventions.
+
+## ADR-007: Realtime with FastAPI's own WebSocket + pycrdt (no pycrdt-websocket)
+- **Date:** 2026-11-30
+- **Status:** accepted; refines ADR-002
+- **Context:** The owner pointed out that FastAPI supports WebSockets natively.
+- **Decision:**
+  - Use a plain `@router.websocket` endpoint, and implement the y-protocols sync and awareness
+    framing ourselves.
+  - Use `pycrdt` only as the server-side CRDT: hold each live room's document, answer sync
+    requests, and merge updates during compaction.
+- **Alternatives:**
+  - `pycrdt-websocket`: rejected because we'd need to work around it for role filtering and
+    custom events.
+  - A dumb relay with no server-side CRDT: rejected because the update log could never be
+    compacted.
+- **Consequences:** About 150 lines of protocol code that we own and must test. The M2 spike
+  is no longer needed.
+
 ## ADR-006: Ship the rewrite in milestones M0–M4
 - **Date:** 2026-11-30
 - **Status:** accepted
@@ -23,7 +71,7 @@
 
 ## ADR-005: Monorepo with `frontend/` + `backend/` + docker compose
 - **Date:** 2026-11-30
-- **Status:** accepted (compose as the primary deploy path is still pending: Q6)
+- **Status:** accepted (compose as primary path confirmed in ADR-008)
 - **Context:** The owner wants both surfaces in one folder, and the project is open source.
 - **Decision:**
   - The existing Next.js app moves to `frontend/` via `git mv`, so its history is kept.
@@ -44,7 +92,7 @@
 
 ## ADR-003: Our own auth and workspaces in FastAPI (replacing Clerk)
 - **Date:** 2026-11-30
-- **Status:** accepted (authz shape is pending: Q3)
+- **Status:** accepted (authz shape in ADR-008)
 - **Decision:** Email+password plus optional GitHub/Google OAuth. Canonical JWT / bcrypt /
   denylist. Our own `workspaces`, `workspace_members` and invites tables.
 - **Alternatives:**
@@ -56,8 +104,7 @@
 - **Date:** 2026-11-30
 - **Status:** accepted
 - **Decision:**
-  - One Yjs document per board, served by pycrdt-websocket (to be confirmed by the M2 spike)
-    inside the backend.
+  - One Yjs document per board, served inside the backend (transport refined in ADR-007).
   - Updates are appended to `board_document_updates` and compacted into
     `board_documents.snapshot`.
   - Access uses a 60 s single-use ticket.
@@ -72,7 +119,6 @@
 
 ## ADR-001: Adopt canonical backend + frontend conventions
 - **Date:** 2026-11-30
-- **Status:** accepted, with the deviations proposed in `docs/ARCHITECTURE.md` §16 (Q3–Q9)
-  pending owner approval
+- **Status:** accepted, with the deviations recorded in ADR-008
 - **Decision:** Follow `backend/_shared` and `frontend-web/_shared`. Any deviation needs its own
   ADR.

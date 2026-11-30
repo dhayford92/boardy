@@ -21,5 +21,6 @@ Boardy is pre-1.0. Only the latest release on `main` receives fixes.
 
 ## Known historical issue
 
-The early prototype committed a Liveblocks development key (commit `36aaec4`). That key has been
-revoked and is unusable. It is allowlisted in `.gitleaks.toml` for that commit only.
+The early prototype committed a Liveblocks development key (commits `36aaec4` and `51c29d6`).
+That key has been revoked and is unusable. Only those two commits are allowlisted in
+`.gitleaks.toml`.

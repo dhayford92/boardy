@@ -9,11 +9,12 @@ as Miro, with its own name and look. Teams organise boards in workspaces and co-
 infinite canvas with live cursors. The most important property is real-time co-editing that
 never loses work.
 
-**Current state (2026-11-30):** the prototype on `main` is Next.js 14 + Convex + Clerk +
-Liveblocks. It has a board dashboard (create, rename, delete, search, favourite), a canvas shell
-with a toolbar, and live cursors. No canvas layers are saved yet. A rewrite to FastAPI +
-Postgres + Yjs is being designed on branch `rewrite/fastapi`. The target design is in
-`docs/ARCHITECTURE.md`.
+**Current state (2026-11-30):** a monorepo being rewritten (milestone M0 done).
+- `frontend/` is still the prototype: Next.js 14 + Convex + Clerk + Liveblocks, with a board
+  dashboard and a canvas shell with live cursors. No canvas layers are saved yet.
+- `backend/` is a FastAPI skeleton with `/health` only.
+
+The target design is in `docs/ARCHITECTURE.md`.
 
 ## Users & roles
 | Persona | Description | `user_type` |

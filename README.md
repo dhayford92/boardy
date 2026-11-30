@@ -32,6 +32,9 @@ curl http://localhost:8000/health      # → {"status":"healthy", ...}
 | MinIO console | http://localhost:9001 (`boardy` / `boardy-minio-secret`) |
 | Mailpit (dev email) | http://localhost:8025 |
 
+Already running Postgres or Redis locally? Copy `.env.example` to `.env` and change
+`POSTGRES_PORT` / `REDIS_PORT`.
+
 The frontend joins compose in M1. Until then it is the legacy prototype and needs Convex, Clerk
 and Liveblocks keys (`frontend/.env.example`).
 
