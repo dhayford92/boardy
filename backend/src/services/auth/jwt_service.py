@@ -57,6 +57,24 @@ class JWTService:
         return token, jti, expires_at
 
     @staticmethod
+    def create_purpose_token(
+        user_id: uuid.UUID, token_type: str, ttl: timedelta,
+        claims: dict[str, Any] | None = None,
+    ) -> tuple[str, str, datetime]:
+        """Single-purpose token (email_verify, password_reset, ws_ticket, ...) with its own TTL.
+        The `type` claim stops it being replayed as an access token. Returns (token, jti, exp)."""
+        now = datetime.now(UTC)
+        expires_at = now + ttl
+        jti = str(uuid.uuid4())
+        payload: dict[str, Any] = {
+            "sub": str(user_id), "jti": jti, "iat": now, "exp": expires_at,
+            "iss": settings.JWT_ISSUER, "aud": settings.JWT_AUDIENCE, "type": token_type,
+            **(claims or {}),
+        }
+        token = jwt.encode(payload, settings.API_SECRET_KEY, algorithm=JWTService.ALGORITHM)
+        return token, jti, expires_at
+
+    @staticmethod
     def verify_token(token: str, token_type: str = "access") -> dict[str, Any]:
         """Decode + validate a token. Raises JWTError on failure."""
         payload = jwt.decode(
