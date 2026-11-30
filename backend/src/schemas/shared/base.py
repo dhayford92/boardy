@@ -2,7 +2,7 @@
 Base schema + pagination helpers + the ErrorCodes catalog.
 ErrorCodes values are used as X-Error-Code header values (not a response envelope).
 """
-from typing import Any, Generic, TypeVar
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 

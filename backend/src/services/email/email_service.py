@@ -3,8 +3,8 @@ Email service — Resend + Jinja2 templates. Send via BackgroundTasks so respons
 """
 import logging
 
-from jinja2 import Environment, PackageLoader, select_autoescape
 import resend
+from jinja2 import Environment, PackageLoader, select_autoescape
 
 from configs.settings import settings
 

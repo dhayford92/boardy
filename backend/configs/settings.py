@@ -4,11 +4,9 @@ All configuration is loaded from environment variables with .env support.
 UPPER_CASE field names double as the env var names (case_sensitive=False).
 """
 from functools import lru_cache
-from typing import Optional
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 _DEFAULT_SECRET = "change-me-in-production"
 
@@ -70,7 +68,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_DEFAULT: str = Field(default="100/minute")
 
     # ── Monitoring ───────────────────────────────────────────────────────────
-    SENTRY_DSN: Optional[str] = Field(default=None, description="Sentry DSN (init only if set)")
+    SENTRY_DSN: str | None = Field(default=None, description="Sentry DSN (init only if set)")
 
     # ── Boot validation ──────────────────────────────────────────────────────
     @model_validator(mode="after")
@@ -94,7 +92,7 @@ class Settings(BaseSettings):
         return self.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
     """Cached settings — loaded once per process."""
     return Settings()

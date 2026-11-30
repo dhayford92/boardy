@@ -4,4 +4,12 @@ extend-exclude = ["migrations"]
 
 [lint]
 select = ["E", "F", "I", "B", "UP", "ASYNC"]
-ignore = ["E501", "B008"]  # long lines handled by the formatter; FastAPI Depends() defaults
+ignore = [
+    "E501",   # long lines: readability over a hard limit
+    "B008",   # FastAPI Depends()/File() in defaults is idiomatic
+    "UP046",  # keep Generic[T] for pydantic schemas (convention)
+]
+
+[lint.per-file-ignores]
+# Convention: sub-app assembly imports routers after the FastAPI() instance is created.
+"src/views/*.py" = ["E402"]

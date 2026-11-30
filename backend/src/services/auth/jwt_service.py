@@ -2,7 +2,7 @@
 JWT service — token issuance and verification (python-jose, HS256).
 """
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from jose import JWTError, jwt
@@ -21,7 +21,7 @@ class JWTService:
         additional_claims: dict[str, Any] | None = None,
     ) -> tuple[str, str, datetime]:
         """Return (token, jti, expires_at)."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires_at = now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
         jti = str(uuid.uuid4())
         payload: dict[str, Any] = {
@@ -42,7 +42,7 @@ class JWTService:
         user_type: str | None = None,
     ) -> tuple[str, str, datetime]:
         """Return (token, jti, expires_at)."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires_at = now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
         jti = str(uuid.uuid4())
         payload: dict[str, Any] = {

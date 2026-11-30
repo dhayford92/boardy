@@ -1,7 +1,7 @@
 """
 Shared response schemas.
 """
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -16,4 +16,4 @@ class DownloadResponse(BaseModel):
     file_byte: str = Field(..., description="Byte content of the file")
     filename: str = Field(..., description="Name of the downloaded file")
     content_type: str = Field(..., description="MIME type of the file")
-    message: Optional[str] = Field(None, description="Optional message")
+    message: str | None = Field(None, description="Optional message")

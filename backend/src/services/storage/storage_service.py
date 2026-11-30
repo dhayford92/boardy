@@ -2,7 +2,7 @@
 Storage service — boto3 → DigitalOcean Spaces (S3-compatible). All file I/O goes here.
 """
 from boto3 import Session
-from fastapi import File, UploadFile, HTTPException, status
+from fastapi import File, HTTPException, UploadFile, status
 
 from configs.settings import settings
 

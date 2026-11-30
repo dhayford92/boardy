@@ -7,8 +7,8 @@ from uuid import UUID
 
 from starlette.requests import Request
 
-from src.apps.utils.models.activity_model import ActivityLog
 from src.apps.users.models.user_enum import ActivityAction
+from src.apps.utils.models.activity_model import ActivityLog
 from src.libs.redaction import redact
 
 logger = logging.getLogger(__name__)

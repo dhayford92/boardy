@@ -4,7 +4,6 @@ Register every new model module in ORM_MODELS or its table is never created.
 """
 from configs.settings import settings
 
-
 ORM_MODELS = [
     # utils
     "src.apps.utils.models.activity_model",

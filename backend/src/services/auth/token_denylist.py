@@ -2,7 +2,7 @@
 Token denylist — Redis-based JWT revocation. `jti` keys auto-expire with the token.
 """
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import redis.asyncio as redis
 
@@ -29,7 +29,7 @@ class TokenDenylistService:
         if ttl_seconds is not None:
             ttl = ttl_seconds
         elif expires_at is not None:
-            ttl = max(int((expires_at - datetime.now(timezone.utc)).total_seconds()), 1)
+            ttl = max(int((expires_at - datetime.now(UTC)).total_seconds()), 1)
         else:
             ttl = settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
         await r.setex(f"{self.PREFIX}{jti}", ttl, "1")

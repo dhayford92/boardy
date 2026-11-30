@@ -5,8 +5,8 @@ import logging
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, status, Request
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError
 
 from src.apps.users.models.user_enum import UserType
@@ -57,7 +57,7 @@ async def get_current_user(
     except JWTError as e:
         logger.warning(f"JWT verification failed: {e}")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired token",
-                            headers={"WWW-Authenticate": "Bearer"})
+                            headers={"WWW-Authenticate": "Bearer"}) from None
 
 
 async def get_current_client_user(

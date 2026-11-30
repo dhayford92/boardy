@@ -6,17 +6,16 @@ Builds the app via a factory, wires middleware, mounts the three sub-apps
 import logging
 
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
+from starlette.middleware.gzip import GZipMiddleware
 
 from configs import lifespan
-from configs.settings import settings
 from configs.rate_limiting import limiter
+from configs.settings import settings
 from src.libs.request_id import RequestIDMiddleware, install_request_id_logging
-
 
 # Configure logging (stdlib logger everywhere; print() is banned)
 install_request_id_logging(settings.LOG_LEVEL)
@@ -95,8 +94,8 @@ def create_app() -> FastAPI:
 
 
 def register_routers(app: FastAPI) -> None:
-    from src.views.users import app as users_app
     from src.views.core import app as core_app
+    from src.views.users import app as users_app
     from src.views.utils import app as utils_app
 
     app.mount("/users", users_app)

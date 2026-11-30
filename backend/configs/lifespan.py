@@ -1,16 +1,16 @@
 """
 Application lifespan: database, Redis, and the APScheduler background scheduler.
 """
-from contextlib import asynccontextmanager
 import logging
+from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
 import redis.asyncio as aioredis
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from fastapi import FastAPI
 
-from configs.settings import settings
-from configs.database import init_db, close_db
+from configs.database import close_db, init_db
 from configs.rate_limiting import limiter
+from configs.settings import settings
 
 logger = logging.getLogger(__name__)
 
