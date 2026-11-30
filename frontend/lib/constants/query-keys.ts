@@ -1,0 +1,28 @@
+/**
+ * Query key factory — the single source for cache keys. Every useQuery/invalidateQueries goes
+ * through this; never inline string arrays. Bare list() must be a PREFIX of list(params) so
+ * invalidateQueries({ queryKey: list() }) matches every filtered variant.
+ */
+export const queryKeys = {
+  config: {
+    all: ["config"] as const,
+  },
+  profile: {
+    all: ["profile"] as const,
+    me: () => [...queryKeys.profile.all, "me"] as const,
+  },
+  workspaces: {
+    all: ["workspaces"] as const,
+    list: () => [...queryKeys.workspaces.all, "list"] as const,
+    members: (id: string) => [...queryKeys.workspaces.all, "members", id] as const,
+    invites: (id: string) => [...queryKeys.workspaces.all, "invites", id] as const,
+  },
+  boards: {
+    all: ["boards"] as const,
+    list: (params?: Record<string, unknown>) =>
+      params ? ([...queryKeys.boards.all, "list", params] as const) : ([...queryKeys.boards.all, "list"] as const),
+    detail: (id: string) => [...queryKeys.boards.all, "detail", id] as const,
+  },
+} as const;
+
+export default queryKeys;
