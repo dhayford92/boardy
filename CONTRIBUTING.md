@@ -13,7 +13,7 @@ the current milestone (see the README roadmap) and open an issue to say you're o
 ## Local setup
 
 ```bash
-docker compose up -d postgres redis minio minio-init mailpit   # infra only
+docker compose up -d postgres redis mailpit   # infra only
 
 cd backend
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate

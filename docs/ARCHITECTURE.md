@@ -95,7 +95,7 @@ from the conventions, plus **fixed-enum** membership roles checked in a shared
    4403), server restart (the client reconnects and resyncs; nothing lost once saved).
 5. **Sharing.** Invite a user to a board with a role, or create a share link (role +
    optional expiry). Whoever opens it signs in and gets a `board_members` row.
-6. **Images.** Ask for a presigned upload URL → upload straight to S3/MinIO → mark complete →
+6. **Images.** Ask for a presigned upload URL → upload straight to the S3 store → mark complete →
    the image shape in the Yjs doc references `asset_id`. Images are read through an
    auth-checked redirect to a presigned GET.
 7. **Comments.** Create a thread anchored to a point or a shape → reply → resolve. Comments
@@ -113,7 +113,7 @@ from the conventions, plus **fixed-enum** membership roles checked in a shared
     └────────────── WebSocket (Yjs, ticket) ──────────────────────────▶   │        │
                  │                                       ┌───────────────┼──────┐ │
                  │                                       ▼               ▼      ▼ │
-                 │                                  PostgreSQL        Redis   MinIO│
+                 │                                  PostgreSQL        Redis   S3   │
                  │                                                    (S3)  Mailpit│
                  └─────────────────────────────────────────────────────────────────┘
 ```
@@ -123,7 +123,7 @@ from the conventions, plus **fixed-enum** membership roles checked in a shared
 - **External services** (all of them self-hostable, all in compose):
   - PostgreSQL 16 (+ `pg_trgm`)
   - Redis 7 (token denylist, rate limits, single-use tickets)
-  - S3-compatible storage (MinIO in dev; DO Spaces / S3 / R2 in prod)
+  - S3-compatible storage (DO Spaces / S3 / R2 in prod; dev store to be chosen in M3, see Q11)
   - Email: SMTP (Mailpit in dev) or Resend, selected by `MAIL_BACKEND` (ADR-008)
   - OAuth: GitHub and Google (optional; disabled when no client ID is set)
 
@@ -363,7 +363,7 @@ All three run in **exactly one process** (see §15).
 | Provider | Purpose | Secrets (env) | Critical path? | Failure handling |
 |----------|---------|---------------|----------------|------------------|
 | SMTP / Resend | verification, reset, invites | `MAIL_BACKEND`, `SMTP_*` or `MAIL_API_KEY` | no (BackgroundTasks) | log + swallow; invite links are also shown in the UI for copying |
-| S3-compatible (MinIO/Spaces/S3/R2) | images, thumbnails, avatars | `BUCKET_ENDPOINT`, `BUCKET_KEY`, `BUCKET_SECRET`, `BUCKET_NAME`, `BUCKET_REGION` | yes, for images | 503 + `STORAGE_UNAVAILABLE`; the canvas shows a broken-image placeholder |
+| S3-compatible (Spaces/S3/R2; dev store per Q11) | images, thumbnails, avatars | `BUCKET_ENDPOINT`, `BUCKET_KEY`, `BUCKET_SECRET`, `BUCKET_NAME`, `BUCKET_REGION` | yes, for images | 503 + `STORAGE_UNAVAILABLE`; the canvas shows a broken-image placeholder |
 | GitHub OAuth | sign-in | `GITHUB_CLIENT_ID/SECRET` | no (optional) | 502 + `OAUTH_PROVIDER_ERROR` |
 | Google OAuth | sign-in | `GOOGLE_CLIENT_ID/SECRET` | no (optional) | same |
 | Sentry | errors | `SENTRY_DSN` | no | off when unset |
@@ -467,7 +467,7 @@ Follows the conventions (`HTTPException` + `X-Error-Code`, stdlib logger, Sentry
 ## 15. Deployment topology
 
 - **Default: `docker compose up`** (ADR-008). The compose file runs these services:
-  - `postgres`, `redis`, `minio` (+ bucket init), `mailpit` (dev profile only);
+  - `postgres`, `redis`, `mailpit`, and an S3-compatible store from M3 (Q11);
   - `backend`: `uvicorn main:app`, **one worker**, running `aerich upgrade` on start;
   - `frontend`: `next start` (added in M1, once the frontend no longer needs Clerk/Convex keys).
 
@@ -611,7 +611,8 @@ the update log could never be compacted.
 
 ## 16. Open questions
 
-All resolved on 2026-11-30 (owner: "MIT, yes to all"):
+Q1–Q10 resolved on 2026-11-30 (owner: "MIT, yes to all"). Q11 came up during M0
+verification:
 
 | # | Question | Decision |
 |---|----------|----------|
@@ -625,6 +626,7 @@ All resolved on 2026-11-30 (owner: "MIT, yes to all"):
 | Q8 | Base model | `TimestampedModel` abstract base |
 | Q9 | Frontend routes | `(app)` group: `/w/[slug]`, `/board/[id]` |
 | Q10 | Legacy data | None migrated; prototype data is discarded |
+| Q11 | **OPEN, blocks M3:** dev S3 store (MinIO no longer publishes Docker Hub images) | Recommendation: SeaweedFS (Apache-2.0, S3 API) |
 
 Later (non-blocking): anonymous view links; Redis fan-out for multi-process realtime; offline
 IndexedDB cache; an instance-admin console; notifications/mentions; activity log UI.

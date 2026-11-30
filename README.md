@@ -15,7 +15,7 @@ workspaces.
 | Frontend | Next.js, React, Tailwind, shadcn/ui, TanStack Query, Yjs (`frontend/`) |
 | Backend | FastAPI, Tortoise ORM + Aerich, PostgreSQL, Redis, APScheduler (`backend/`) |
 | Realtime | Yjs CRDT over FastAPI WebSockets, persisted to Postgres |
-| Storage / email | Any S3-compatible bucket (MinIO in dev) · SMTP or Resend (Mailpit in dev) |
+| Storage / email | Any S3-compatible bucket (dev store chosen in M3) · SMTP or Resend (Mailpit in dev) |
 
 ## Quick start
 
@@ -29,7 +29,6 @@ curl http://localhost:8000/health      # → {"status":"healthy", ...}
 | Service | URL |
 |---------|-----|
 | API | http://localhost:8000 (docs per sub-app: `/users/docs`, `/core/docs`, `/utils/docs`) |
-| MinIO console | http://localhost:9001 (`boardy` / `boardy-minio-secret`) |
 | Mailpit (dev email) | http://localhost:8025 |
 
 Already running Postgres or Redis locally? Copy `.env.example` to `.env` and change

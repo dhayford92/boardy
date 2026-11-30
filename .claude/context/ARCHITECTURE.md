@@ -6,8 +6,8 @@
 ## Repo layout
 - `backend/`: FastAPI + Tortoise ORM + Aerich (canonical structure; ADR-008 deviations).
 - `frontend/`: the legacy Next.js prototype (still Convex/Clerk/Liveblocks).
-- `docker-compose.yml`: postgres, redis, minio (+ `minio-init` creates bucket `boardy`),
-  mailpit, backend. The frontend is not in compose until M1. Host ports for Postgres and Redis
+- `docker-compose.yml`: postgres, redis, mailpit, backend. The frontend joins in M1; an
+  S3-compatible store joins in M3 (MinIO images are no longer on Docker Hub). Host ports for Postgres and Redis
   are set by `POSTGRES_PORT` / `REDIS_PORT` (root `.env`).
 - `.github/workflows/ci.yml`: backend lint/migrate/test, Docker build, gitleaks.
 
@@ -22,7 +22,8 @@ reworked in M3) · Sentry (optional).
 - `/users`: no routers yet (auth lands in M1).
 - `/core`: no routers yet.
 - `/utils`: `platform_router` (`/platform/ping`).
-- `main.py`: `/health` (database + redis checks; 503 when degraded). Middleware: RequestID,
+- `main.py`: `/health` (database + redis checks via `configs.lifespan.get_redis_client()`;
+  503 when degraded). Middleware: RequestID,
   GZip, CORS (`FRONTEND_BASE_URL`, plus localhost in DEBUG), SlowAPI.
 - Services present from the scaffold, not used yet: `auth` (JWT, password, denylist),
   `activity`, `email` (Resend), `storage` (boto3).

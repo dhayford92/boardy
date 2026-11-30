@@ -3,6 +3,7 @@
 # Dev defaults only. For production set real secrets (see backend/.env.example) and put a
 # TLS reverse proxy in front (WebSocket upgrade on /core/api/v1/client/boards/*/ws).
 # The frontend joins this file in M1, once it no longer depends on Clerk/Convex.
+# An S3-compatible object store joins in M3 (MinIO no longer publishes Docker Hub images).
 name: boardy
 
 services:
@@ -29,29 +30,6 @@ services:
       timeout: 3s
       retries: 20
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: boardy
-      MINIO_ROOT_PASSWORD: boardy-minio-secret
-    ports: ["9000:9000", "9001:9001"]
-    volumes: [miniodata:/data]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-
-  # Creates the private `boardy` bucket once MinIO is up, then exits.
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio: { condition: service_healthy }
-    entrypoint: >
-      /bin/sh -c "mc alias set local http://minio:9000 boardy boardy-minio-secret &&
-      mc mb --ignore-existing local/boardy"
-
   # Catches every outgoing email in dev: UI at http://localhost:8025
   mailpit:
     image: axllent/mailpit:latest
@@ -62,17 +40,12 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
-      minio-init: { condition: service_completed_successfully }
     environment:
       DEBUG: "true"
       DATABASE_URL: postgres://boardy:boardy@postgres:5432/boardy
       REDIS_URL: redis://redis:6379/0
       FRONTEND_BASE_URL: http://localhost:3000
       API_SECRET_KEY: ${API_SECRET_KEY:-dev-only-insecure-secret-change-me-0000}
-      BUCKET_REGION_ENDPOINT: http://minio:9000
-      BUCKET_KEY: boardy
-      BUCKET_SECRET: boardy-minio-secret
-      BUCKET_NAME: boardy
     ports: ["8000:8000"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health').status == 200 else 1)"]
@@ -82,4 +55,3 @@ services:
 
 volumes:
   pgdata:
-  miniodata:

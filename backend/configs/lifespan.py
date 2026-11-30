@@ -34,10 +34,20 @@ async def init_redis() -> aioredis.Redis:
     return redis_client
 
 
+def get_redis_client() -> aioredis.Redis | None:
+    """Return the live Redis client (None before startup / after shutdown).
+
+    Import this function, not the module attribute: `configs/__init__.py` re-exports the
+    `lifespan` function, which shadows the `configs.lifespan` module on the package, so
+    `import configs.lifespan as m` resolves to the function, not this module.
+    """
+    return redis_client
+
+
 async def close_redis() -> None:
     global redis_client
     if redis_client:
-        await redis_client.close()
+        await redis_client.aclose()
         logger.info("Redis connection closed")
 
 

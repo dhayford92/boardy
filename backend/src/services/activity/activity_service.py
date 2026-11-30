@@ -7,7 +7,7 @@ from uuid import UUID
 
 from starlette.requests import Request
 
-from src.apps.users.models.user_enum import ActivityAction
+from src.apps.users.models.user_enum import ActivityAction, UserType
 from src.apps.utils.models.activity_model import ActivityLog
 from src.libs.redaction import redact
 
@@ -22,7 +22,7 @@ class ActivityService:
         resource_type: str,
         resource_id: UUID | None = None,
         resource_name: str | None = None,
-        user_type: str = "admin",
+        user_type: str = UserType.CLIENT,
         metadata: dict | None = None,
         request: Request | None = None,
     ) -> ActivityLog:
@@ -50,20 +50,20 @@ class ActivityService:
 
     @staticmethod
     async def log_create(user_id, resource_type, resource_id, resource_name,
-                         user_type="admin", metadata=None, request=None):
+                         user_type=UserType.CLIENT, metadata=None, request=None):
         return await ActivityService.log(user_id, ActivityAction.CREATE, resource_type,
                                          resource_id, resource_name, user_type, metadata, request)
 
     @staticmethod
     async def log_update(user_id, resource_type, resource_id, resource_name,
-                         user_type="admin", changes=None, request=None):
+                         user_type=UserType.CLIENT, changes=None, request=None):
         return await ActivityService.log(user_id, ActivityAction.UPDATE, resource_type,
                                          resource_id, resource_name, user_type,
                                          {"changes": changes} if changes else None, request)
 
     @staticmethod
     async def log_delete(user_id, resource_type, resource_id, resource_name,
-                         user_type="admin", request=None):
+                         user_type=UserType.CLIENT, request=None):
         return await ActivityService.log(user_id, ActivityAction.DELETE, resource_type,
                                          resource_id, resource_name, user_type, None, request)
 

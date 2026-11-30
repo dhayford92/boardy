@@ -4,13 +4,13 @@ Activity log — audit trail for mutations.
 from tortoise import fields
 from tortoise.models import Model
 
-from src.apps.users.models.user_enum import ActivityAction
+from src.apps.users.models.user_enum import ActivityAction, UserType
 
 
 class ActivityLog(Model):
-    id = fields.UUIDField(pk=True)
-    user_id = fields.UUIDField(index=True)
-    user_type = fields.CharField(max_length=20, default="admin")
+    id = fields.UUIDField(primary_key=True)
+    user_id = fields.UUIDField(db_index=True)
+    user_type = fields.CharField(max_length=20, default=UserType.CLIENT.value)
 
     action = fields.CharEnumField(ActivityAction, max_length=50)
     resource_type = fields.CharField(max_length=100)

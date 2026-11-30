@@ -18,8 +18,17 @@
 - MIT `LICENSE`, `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`.
 - Frontend: the Liveblocks secret now comes from `LIVEBLOCKS_SECRET_KEY` (`frontend/.env.example`).
 - ADR-007 (FastAPI WebSocket + pycrdt), ADR-008 (deviations), ADR-009 (MIT).
-- **Pending:** the first Aerich migration (`activity_logs`) is not generated yet. It needs a
-  running Postgres.
+- First Aerich migration `0_20261130115322_init.py` (`activity_logs`, `user_type` default
+  `client`).
+- Fixed a scaffold bug: `/health` always reported Redis down, because `configs/__init__.py`
+  re-exports the `lifespan` function, which shadows the `configs.lifespan` module. Added
+  `get_redis_client()`.
+- Tortoise 0.25 / redis-py deprecations: `primary_key=`, `db_index=`, `aclose()`.
+- MinIO removed from compose (Docker Hub no longer serves `minio/minio` or `minio/mc`). The
+  replacement S3 dev store is an open question for M3.
+- Verified: `docker compose up --build` on a fresh volume applies migrations; `/health` is 200
+  when healthy and 503 when Redis is stopped; `pytest` 2/2; ruff clean; container runs as a
+  non-root user.
 
 ## 2026-11-30 (design)
 - `docs/ARCHITECTURE.md`: v1 design for the FastAPI + Postgres + Yjs rewrite (status:

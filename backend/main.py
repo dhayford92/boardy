@@ -69,9 +69,10 @@ def create_app() -> FastAPI:
             checks["database"] = "error"
 
         try:
-            import configs.lifespan as lifespan_mod  # read the LIVE client
-            if lifespan_mod.redis_client:
-                await lifespan_mod.redis_client.ping()
+            from configs.lifespan import get_redis_client  # read the LIVE client
+            redis_client = get_redis_client()
+            if redis_client:
+                await redis_client.ping()
                 checks["redis"] = "ok"
             else:
                 checks["redis"] = "not initialized"

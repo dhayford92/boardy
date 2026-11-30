@@ -4,16 +4,16 @@
 > the same task as any model/migration change.
 
 **Postgres (backend/).** The models registered in `configs/database.py` `ORM_MODELS` are below.
-The first Aerich migration is **not generated yet** (pending a running Postgres). The full
-target schema is in `docs/ARCHITECTURE.md` section 7.
+Migrations: `backend/migrations/models/0_20261130115322_init.py`. The full target schema is
+in `docs/ARCHITECTURE.md` section 7.
 
 ### `activity_logs`
 Audit trail for mutations (append-only; no `updated_at` / `deleted_at`).
 | Column | Type | Notes |
 |--------|------|-------|
 | id | UUID | PK |
-| user_id | UUID | indexed |
-| user_type | varchar(20) | default `admin` in the scaffold. **Change to `client` in M1** |
+| user_id | UUID | indexed (`db_index`) |
+| user_type | varchar(20) | default `client` |
 | action | varchar(50) enum `ActivityAction` | create/update/delete/share/revoke/login |
 | resource_type | varchar(100) | |
 | resource_id | UUID? | |
