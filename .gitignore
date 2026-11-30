@@ -1,0 +1,11 @@
+# Root ignores. Each app has its own .gitignore (frontend/, backend/).
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+# Claude Code: keep the shared project context, ignore personal/local settings
+.claude/*
+!.claude/context/

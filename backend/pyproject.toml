@@ -1,0 +1,10 @@
+[project]
+name = "boardy-api"
+version = "1.0.0"
+description = "Boardy backend: FastAPI + Tortoise ORM"
+requires-python = ">=3.12"
+
+[tool.aerich]
+tortoise_orm = "configs.database.tortoise_config"
+location = "./migrations"
+src_folder = "./."

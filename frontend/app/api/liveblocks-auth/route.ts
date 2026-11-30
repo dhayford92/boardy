@@ -8,7 +8,8 @@ const convex = new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 
 const liveblocks = new Liveblocks({
-    secret: "sk_dev_l7sFPoi1sx_Hh1Df4NQAPJxMiEqsyKeyfxGrGvRHdf-8Z4hZvdaQuaR_GY0HnyqT",
+    // Never hard-code: the key previously committed here is compromised and must be rotated.
+    secret: process.env.LIVEBLOCKS_SECRET_KEY!,
   });
 
 

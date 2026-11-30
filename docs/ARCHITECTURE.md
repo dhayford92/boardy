@@ -1,8 +1,7 @@
 # Boardy — Architecture (v1 design)
 
-> Status: **designing** — no implementation yet. This document is the contract the rewrite is
-> built against. Sections marked **⚠ OPEN** need an owner decision before the milestone that
-> depends on them starts. See §16.
+> Status: **building** (M0 foundation done). This document is the contract the rewrite is
+> built against. All design questions in §16 were resolved on 2026-11-30.
 
 ---
 
@@ -67,7 +66,7 @@ their **role on a board**:
 Otherwise the user has no access, and the API returns 404 (not 403) so it doesn't confirm the
 board exists.
 
-**Authorization model ⚠ OPEN (Q3):** this is a **hybrid**. It uses the `client` persona guard
+**Authorization model (ADR-008):** this is a **hybrid**. It uses the `client` persona guard
 from the conventions, plus **fixed-enum** membership roles checked in a shared
 `BoardAccessService`. It is not one of the three canonical models:
 - Persona-only is too coarse.
@@ -120,16 +119,16 @@ from the conventions, plus **fixed-enum** membership roles checked in a shared
 ```
 
 - **In-process (backend):** sub-apps `/users`, `/core`, `/utils`; the realtime room manager
-  (pycrdt-websocket) inside `/core`; APScheduler jobs; SlowAPI limiter.
+(a FastAPI `WebSocket` endpoint + `pycrdt`, ADR-007) inside `/core`; APScheduler jobs; SlowAPI limiter.
 - **External services** (all of them self-hostable, all in compose):
   - PostgreSQL 16 (+ `pg_trgm`)
   - Redis 7 (token denylist, rate limits, single-use tickets)
   - S3-compatible storage (MinIO in dev; DO Spaces / S3 / R2 in prod)
-  - Email: SMTP (Mailpit in dev) or Resend. ⚠ OPEN (Q4)
+  - Email: SMTP (Mailpit in dev) or Resend, selected by `MAIL_BACKEND` (ADR-008)
   - OAuth: GitHub and Google (optional; disabled when no client ID is set)
 
 Backend tree: the canonical `structure.md` layout. Realtime code lives in
-`src/services/realtime/` (`room_manager.py`, `postgres_ystore.py`, `ticket_service.py`) and is
+`src/services/realtime/` (`room_manager.py`, `yprotocol.py` (y-protocols sync/awareness framing), `document_store.py`, `ticket_service.py`) and is
 exposed by `src/apps/core/routers/client_board_realtime_router.py`.
 
 ---
@@ -155,7 +154,7 @@ doc.
    - verifies the ticket;
    - checks `board_id` matches the URL;
    - claims the `jti` once (Redis `SETNX`) so a ticket can't be replayed;
-   - checks the `Origin` header against `FRONTEND_URL`;
+   - checks the `Origin` header against `FRONTEND_BASE_URL`;
    - joins the room.
 4. **Room load:** if the room isn't in memory, it is rebuilt from the
    `board_documents.snapshot` row plus any `board_document_updates` rows.
@@ -266,7 +265,7 @@ Contract: snake_case, ISO-8601 UTC, success `{message, data?}`, list
 ## 7. Database schema
 
 Every table has a UUID PK, `created_at`, `updated_at`, and a nullable `deleted_at`.
-⚠ OPEN (Q8): use an abstract `TimestampedModel` base for these.
+They come from the abstract `TimestampedModel` base (`src/libs/base_model.py`, ADR-008).
 
 | Table | Key columns | Relations | Indexes / constraints |
 |-------|-------------|-----------|------------------------|
@@ -363,13 +362,13 @@ All three run in **exactly one process** (see §15).
 
 | Provider | Purpose | Secrets (env) | Critical path? | Failure handling |
 |----------|---------|---------------|----------------|------------------|
-| SMTP / Resend ⚠ OPEN (Q4) | verification, reset, invites | `MAIL_BACKEND`, `SMTP_*` or `MAIL_API_KEY` | no (BackgroundTasks) | log + swallow; invite links are also shown in the UI for copying |
+| SMTP / Resend | verification, reset, invites | `MAIL_BACKEND`, `SMTP_*` or `MAIL_API_KEY` | no (BackgroundTasks) | log + swallow; invite links are also shown in the UI for copying |
 | S3-compatible (MinIO/Spaces/S3/R2) | images, thumbnails, avatars | `BUCKET_ENDPOINT`, `BUCKET_KEY`, `BUCKET_SECRET`, `BUCKET_NAME`, `BUCKET_REGION` | yes, for images | 503 + `STORAGE_UNAVAILABLE`; the canvas shows a broken-image placeholder |
 | GitHub OAuth | sign-in | `GITHUB_CLIENT_ID/SECRET` | no (optional) | 502 + `OAUTH_PROVIDER_ERROR` |
 | Google OAuth | sign-in | `GOOGLE_CLIENT_ID/SECRET` | no (optional) | same |
 | Sentry | errors | `SENTRY_DSN` | no | off when unset |
 
-**Storage differs from the conventions ⚠ OPEN (Q5):**
+**Storage differs from the conventions (ADR-008):**
 - the bucket is **private**, not `public-read`;
 - uploads go straight from the browser using **presigned PUT** URLs;
 - reads go through an **auth-checked redirect**;
@@ -455,22 +454,22 @@ Follows the conventions (`HTTPException` + `X-Error-Code`, stdlib logger, Sentry
   - unauthenticated sockets are closed after 5 s.
 - **XSS:** text, notes and comments are rendered as text nodes, never as HTML. No SVG uploads.
   The CSP disallows inline scripts.
-- **CORS:** only `FRONTEND_URL`, with credentials. Rate limits on auth, ticket and upload
+- **CORS:** only `FRONTEND_BASE_URL`, with credentials. Rate limits on auth, ticket and upload
   endpoints.
 - **Secrets:** `.env` is never committed and `.env.example` has placeholders only. CI runs
   gitleaks.
-- **⚠ Existing leak:** the prototype hard-codes a Liveblocks secret key
-  (`app/api/liveblocks-auth/route.ts`), and it is in git history. **Rotate it before the repo
-  is public** (Q2).
+- **Historical leak:** the prototype committed a Liveblocks secret key in commit `36aaec4`.
+  Since M0 the code reads `LIVEBLOCKS_SECRET_KEY` from the environment. The old key must be
+  rotated (owner action); that commit is allowlisted in `.gitleaks.toml`.
 
 ---
 
 ## 15. Deployment topology
 
-- **Default: `docker compose up`** ⚠ OPEN (Q6). The compose file runs these services:
+- **Default: `docker compose up`** (ADR-008). The compose file runs these services:
   - `postgres`, `redis`, `minio` (+ bucket init), `mailpit` (dev profile only);
   - `backend`: `uvicorn main:app`, **one worker**, running `aerich upgrade` on start;
-  - `frontend`: `next start`.
+  - `frontend`: `next start` (added in M1, once the frontend no longer needs Clerk/Convex keys).
 
   Running on bare metal (the convention's default) still works and is documented in the
   README.
@@ -484,7 +483,7 @@ Follows the conventions (`HTTPException` + `X-Error-Code`, stdlib logger, Sentry
   locally and commit the generated SQL.
 - **CI (GitHub Actions):**
   - backend: ruff + pytest against service containers (Postgres, Redis);
-  - frontend: lint + typecheck + build;
+  - frontend: lint + typecheck + build (added in M1);
   - gitleaks;
   - docker build.
 
@@ -515,7 +514,7 @@ Packages removed:
 | `/oauth/callback/[provider]` | `(auth)` | no | finish OAuth |
 | `/invite/[token]`, `/share/[token]` | `(auth)` | soft (redirects to login, then back) | accept invite / join board |
 | `/` | — | redirect | → last workspace's dashboard |
-| `/w/[slug]` | `(app)` ⚠ OPEN (Q9) | yes | board grid (search, favourites, templates, new board) |
+| `/w/[slug]` | `(app)` | yes | board grid (search, favourites, templates, new board) |
 | `/w/[slug]/settings`, `/w/[slug]/members` | `(app)` | yes | workspace admin |
 | `/board/[boardId]` | `(app)` | yes | canvas |
 | `/settings/profile` | `(app)` | yes | profile, password |
@@ -594,40 +593,38 @@ presigned URL.
 
 | | Contents | Exit criterion |
 |--|---------|----------------|
-| **M0** | Monorepo move (`git mv` → `frontend/`), backend scaffold, compose, CI, licence + community files, context | `docker compose up` → `/health` 200 + Next renders |
+| **M0** | Monorepo move (`git mv` → `frontend/`), backend scaffold, compose, CI, licence + community files, context | `docker compose up` → `/health` 200; CI green (frontend joins compose in M1) |
 | **M1** | Auth (email + OAuth), workspaces, invites, boards CRUD/search/favourites; remove Clerk + Convex | Current prototype's features work self-hosted |
-| **M2** | Realtime server + Postgres YStore, canvas core (shapes, text, notes, pen, select/move/resize, layers, colours, undo/redo, pan/zoom), presence; remove Liveblocks | **v0.1**: two windows co-edit, restart loses nothing |
+| **M2** | Realtime server (FastAPI WebSocket + `pycrdt`, Postgres-backed), canvas core (shapes, text, notes, pen, select/move/resize, layers, colours, undo/redo, pan/zoom), presence; remove Liveblocks | **v0.1**: two windows co-edit, restart loses nothing |
 | **M3** | Connectors, frames, image upload, thumbnails, board sharing roles + links | v0.2 |
 | **M4** | Comments, templates, PNG/PDF/SVG export | v0.3 |
 
-**First task of M2 — a time-boxed spike (≤1 day):** I **don't yet know** whether
-`pycrdt-websocket`'s current API allows:
-- (a) a custom async Postgres-backed `YStore`;
-- (b) intercepting and dropping a client's update messages by role;
-- (c) adding our own WS message type (`comments.changed`) alongside the Yjs protocol.
-
-If any of these fails, the fallback is to implement the y-protocols sync/awareness messages
-ourselves, on top of `pycrdt` (the CRDT library itself), inside a plain FastAPI WebSocket
-handler. That is more code but fully under our control.
+**Realtime implementation (ADR-007):** a plain FastAPI `@router.websocket` endpoint. We don't
+use `pycrdt-websocket`; owning the handler gives us role filtering and custom events directly.
+We implement the y-protocols framing (varint message type → sync step 1 / step 2 / update,
+and awareness) ourselves, which is about 150 lines. The server still uses **`pycrdt`** (the
+CRDT library itself) to hold each live room's document, compute sync replies from a client's
+state vector, and merge updates into snapshots during compaction. Without a server-side CRDT,
+the update log could never be compacted.
 
 ---
 
 ## 16. Open questions
 
-Blocking (must be answered before the milestone in brackets):
+All resolved on 2026-11-30 (owner: "MIT, yes to all"):
 
-| # | Question | Recommendation | Blocks |
-|---|----------|----------------|--------|
-| Q1 | Licence: MIT or AGPL-3.0? | AGPL if you might run a hosted version yourself; MIT for maximum adoption | M0 |
-| Q2 | Liveblocks secret in git history: rotate only, or also rewrite history before going public? | Rotate now (mandatory). History rewrite optional once rotated; the key is dead either way | M0 (before public) |
-| Q3 | Authz: `client` persona + fixed workspace/board role enums (hybrid, §2)? | Yes | M1 |
-| Q4 | Email: pluggable `MAIL_BACKEND=smtp\|resend\|console` instead of Resend-only? | Yes. Self-hosters can't be required to use Resend; adds `aiosmtplib` | M1 |
-| Q5 | Storage: private bucket + presigned URLs + uuid keys instead of `public-read` + filename keys? | Yes. Private boards' images must not be public; filename keys collide | M3 |
-| Q6 | Docker compose as the primary run/deploy path (convention says bare-metal)? | Yes, for OSS. Bare-metal still documented | M0 |
-| Q7 | Drop `pandas`, `numpy`, `reportlab`, `requests` from the always-installed backend deps? | Yes. Unused here; export is client-side, `httpx` covers HTTP | M0 |
-| Q8 | Use an abstract `TimestampedModel` base (opt-in per conventions)? | Yes, for a new codebase | M0 |
-| Q9 | `(app)` route group with `/w/[slug]` + `/board/[id]` instead of the `portal/` prefix? | Yes | M1 |
-| Q10 | Is there Convex/Liveblocks data that must be migrated? | Assumed **no** (prototype data is discarded) | M1 |
+| # | Question | Decision |
+|---|----------|----------|
+| Q1 | Licence | **MIT** |
+| Q2 | Liveblocks key in git history | **Rotate** (owner action); no history rewrite. Commit `36aaec4` allowlisted in `.gitleaks.toml` |
+| Q3 | Authz model | `client` persona + fixed workspace/board role enums (ADR-008) |
+| Q4 | Email | Pluggable `MAIL_BACKEND=smtp\|resend\|console` (built in M1) |
+| Q5 | Storage | Private bucket, presigned URLs, uuid keys (built in M3) |
+| Q6 | Deploy | `docker compose` is the primary path; bare-metal documented |
+| Q7 | Deps | Dropped `pandas`, `numpy`, `reportlab`, `requests` (and `aiosqlite`) |
+| Q8 | Base model | `TimestampedModel` abstract base |
+| Q9 | Frontend routes | `(app)` group: `/w/[slug]`, `/board/[id]` |
+| Q10 | Legacy data | None migrated; prototype data is discarded |
 
-Non-blocking / later: anonymous view links; Redis fan-out for multi-process realtime; offline
+Later (non-blocking): anonymous view links; Redis fan-out for multi-process realtime; offline
 IndexedDB cache; an instance-admin console; notifications/mentions; activity log UI.

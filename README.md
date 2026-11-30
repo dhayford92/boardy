@@ -1,0 +1,64 @@
+# Boardy
+
+An open-source, self-hostable, real-time collaborative whiteboard. Sticky notes, shapes,
+connectors, frames and images on an infinite canvas, with live cursors, organised into team
+workspaces.
+
+> **Status: rewrite in progress.** Boardy is moving from a Next.js + Convex + Clerk +
+> Liveblocks prototype to a fully open stack (FastAPI + PostgreSQL + Yjs). See the
+> [architecture doc](docs/ARCHITECTURE.md) and the milestones below.
+
+## Stack
+
+| Part | Tech |
+|------|------|
+| Frontend | Next.js, React, Tailwind, shadcn/ui, TanStack Query, Yjs (`frontend/`) |
+| Backend | FastAPI, Tortoise ORM + Aerich, PostgreSQL, Redis, APScheduler (`backend/`) |
+| Realtime | Yjs CRDT over FastAPI WebSockets, persisted to Postgres |
+| Storage / email | Any S3-compatible bucket (MinIO in dev) · SMTP or Resend (Mailpit in dev) |
+
+## Quick start
+
+Requirements: Docker with Compose v2.
+
+```bash
+docker compose up --build
+curl http://localhost:8000/health      # → {"status":"healthy", ...}
+```
+
+| Service | URL |
+|---------|-----|
+| API | http://localhost:8000 (docs per sub-app: `/users/docs`, `/core/docs`, `/utils/docs`) |
+| MinIO console | http://localhost:9001 (`boardy` / `boardy-minio-secret`) |
+| Mailpit (dev email) | http://localhost:8025 |
+
+The frontend joins compose in M1. Until then it is the legacy prototype and needs Convex, Clerk
+and Liveblocks keys (`frontend/.env.example`).
+
+## Repository layout
+
+```
+backend/    FastAPI service (see backend/README.md)
+frontend/   Next.js app
+docs/       architecture + design docs
+.claude/context/   living project context (schema, API, decisions, changelog)
+```
+
+## Roadmap
+
+| Milestone | Scope | Status |
+|-----------|-------|--------|
+| M0 | Monorepo, backend skeleton, compose, CI, licence | ✅ in review |
+| M1 | Accounts (email + GitHub/Google), workspaces, invites, boards CRUD/search/favourites | next |
+| M2 | Realtime canvas: shapes, text, notes, pen, select/resize, layers, undo/redo, presence → **v0.1** | |
+| M3 | Connectors, frames, image upload, board sharing roles + links → v0.2 | |
+| M4 | Comments, templates, PNG/PDF/SVG export → v0.3 | |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Please report security issues privately as described in
+[SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)

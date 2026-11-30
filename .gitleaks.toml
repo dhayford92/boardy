@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Historical leak, key rotated (see SECURITY.md). Only this commit is allowlisted."
+commits = ["36aaec48a7811b6bfed50d3686218816748bfee4"]
