@@ -3,6 +3,38 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-012: Frontend on Next 16: proxy.ts, Cache Components, server-only API_URL (M1b)
+- **Date:** 2026-11-30
+- **Status:** accepted
+- **Context:** The canonical scaffold targets Next 16, which renames middleware to `proxy.ts`
+  and enables Cache Components by default. With Cache Components, reading `cookies()` or URL
+  hooks outside `<Suspense>` is a build error.
+- **Decisions:**
+  - `proxy.ts` is the only auth gate. It refreshes expired access tokens by calling the API
+    directly and sets the cookie on the response and on the forwarded request, so the same
+    render already sees the new token. Layouts and pages never read cookies.
+  - Routes whose client view reads params (`/w/[slug]`, `/board/[boardId]`, `/invite/[token]`)
+    use a server `page.tsx`/`layout.tsx` that wraps the view in `<Suspense>` with a matching
+    loading fallback (the "stream" fix). No static members on client components (server
+    components see `undefined`).
+  - The API base URL is the server-only, runtime `API_URL`. The browser never calls the API in
+    M1, so one Docker image works against any backend. This deviates from the convention's
+    `NEXT_PUBLIC_API_URL`, which remains as a fallback. M2's WebSocket will need a public WS URL.
+  - Live cursors were removed until M2 (owner choice), so the frontend needs no third-party keys.
+  - The prototype's Zustand rename store became a React Context (`RenameBoardProvider`).
+- **Fixes over the canonical assets (to upstream into the skills library):**
+  - `lib/actions/types.ts` asset lacked `run`/`unwrap`/`status`/`fieldErrors` from
+    `data-layer.md` (2026-10-24); written per the doc.
+  - `InputField` is generic (`Control<T>`, `Path<T>`): react-hook-form 7.92's `Control<T>` is
+    no longer assignable to `Control<any>`.
+  - The scaffold script's `shadcn init --base-color` flag no longer exists; we used
+    `components.json` (new-york/stone) followed by `shadcn add`.
+  - `middleware.ts` → `proxy.ts`; the asset's middleware called server actions to set cookies,
+    which can't persist from there.
+  - Auth assets assumed refresh returns a refresh token; ours doesn't (stateless refresh).
+- **Consequences:** Next keeps visited routes mounted but hidden (`<Activity>`), so auth forms
+  clear their fields on success so credentials don't linger in the DOM.
+
 ## ADR-011: Auth implementation details (M1)
 - **Date:** 2026-11-30
 - **Status:** accepted

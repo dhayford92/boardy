@@ -4,6 +4,26 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-11-30 (M1b: frontend on our API)
+- Frontend rebuilt on Next 16.4 / React 19.3 / Tailwind v4 / shadcn new-york-stone / pnpm, in
+  place (`git mv` where files moved). Removed Convex, Clerk, Liveblocks (live cursors return in
+  M2), Zustand, and the Tailwind v3/PostCSS/.eslintrc config.
+- Data layer: `apiFetch` → `lib/actions/{auth,profile,workspaces,boards}` → TanStack Query;
+  `lib/models`, `lib/schemas` (zod, snake_case), `queryKeys`.
+- Routes: `(auth)` login/register/forgot/reset/verify/oauth callback; `(app)` `/` (redirect to
+  the first workspace), `/w/[slug]` (board grid: search, favourites, create/rename/duplicate/
+  delete), `/w/[slug]/members` (roles, transfer, remove, pending invites), `/w/[slug]/settings`
+  (rename/leave/delete), `/board/[boardId]` (canvas shell), `/settings/profile`,
+  `/invite/[token]`.
+- `proxy.ts` auth gate with token refresh; brand colour set to Boardy blue.
+- Docker: `frontend/Dockerfile` (standalone, non-root) and a compose `frontend` service. CI:
+  frontend lint + tsc + build + image.
+- Verified in the browser against the compose backend: register → workspace; create board →
+  canvas; rename; favourite; search (no results / case-insensitive); create workspace; invite
+  (validation, link, email in Mailpit); members page; invitee flow (signed-out link →
+  login?next → register → accept → joined as member, no admin UI); sign-out; container
+  frontend reaching `backend:8000`.
+
 ## 2026-11-30 (M1a: backend accounts, workspaces, boards)
 - Models + migration `1_…_m1_users_workspaces_boards`: users, oauth_accounts, workspaces,
   workspace_members, workspace_invites, boards, board_favorites; `pg_trgm` + title trigram

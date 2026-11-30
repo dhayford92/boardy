@@ -519,7 +519,7 @@ Packages removed:
 | `/board/[boardId]` | `(app)` | yes | canvas |
 | `/settings/profile` | `(app)` | yes | profile, password |
 
-`middleware.ts` protects `(app)` routes using the token cookie and refreshes it proactively.
+`proxy.ts` (Next 16's renamed middleware) protects `(app)` routes using the token cookie and refreshes it proactively (ADR-012).
 The convention's `portal/` URL prefix is replaced by a `(app)` route group, because
 `/portal/board/…` is a poor URL for a product people share links to.
 

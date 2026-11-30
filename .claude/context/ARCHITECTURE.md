@@ -5,9 +5,9 @@
 
 ## Repo layout
 - `backend/`: FastAPI + Tortoise ORM + Aerich (canonical structure; ADR-008 deviations).
-- `frontend/`: the legacy Next.js prototype (still Convex/Clerk/Liveblocks).
-- `docker-compose.yml`: postgres, redis, mailpit, backend. The frontend joins in M1; an
-  S3-compatible store joins in M3 (MinIO images are no longer on Docker Hub). Host ports for Postgres and Redis
+- `frontend/`: Next.js 16 app (M1b).
+- `docker-compose.yml`: postgres, redis, mailpit, backend, frontend (`API_URL=http://backend:8000`).
+  SeaweedFS joins in M3 (ADR-010). Host ports for Postgres and Redis
   are set by `POSTGRES_PORT` / `REDIS_PORT` (root `.env`).
 - `.github/workflows/ci.yml`: backend lint/migrate/test, Docker build, gitleaks.
 
@@ -52,15 +52,50 @@ None registered yet.
 `resend`. Sent via BackgroundTasks; failures are logged and swallowed. Templates are in
 `src/templates/`.
 
-# Frontend (legacy, unchanged except env)
+# Frontend (M1b)
 
-| Route | Purpose |
-|-------|---------|
-| `/` (`app/(dashboard)`) | org sidebar, board grid, search, favourites |
-| `/board/[boardId]` | canvas shell: info, participants, toolbar, cursors |
-| `/api/liveblocks-auth` | Liveblocks session endpoint (secret from `LIVEBLOCKS_SECRET_KEY`) |
+## Stack
+Next.js 16.4 (App Router, Turbopack, Cache Components + Partial Prefetching, standalone output) ·
+React 19.3 · TypeScript strict · Tailwind v4 · shadcn/ui new-york/stone (radix-ui) ·
+TanStack Query 5 · react-hook-form + zod 4 · sonner · next-themes · date-fns · pnpm.
 
-Canvas types are in `frontend/types/canvas.ts`. Liveblocks presence carries only `cursor`, and
-no layers are saved.
+## Route map
+| Route | Group | Protected | Purpose |
+|-------|-------|-----------|---------|
+| `/login`, `/register`, `/forgot-password`, `/reset-password`, `/verify-email`, `/oauth/callback/[provider]` | `(auth)` | no (login/register bounce signed-in users to `/`) | auth flows |
+| `/` | — | yes | client redirect to the first workspace |
+| `/w/[slug]` | `(app)` | yes | board grid (`?search=`, `?favorites=true`) |
+| `/w/[slug]/members` | `(app)` | yes | members, roles, transfer, remove, pending invites (admin) |
+| `/w/[slug]/settings` | `(app)` | yes | rename (admin), leave, delete (owner, not personal) |
+| `/board/[boardId]` | `(app)` | yes | canvas shell: info bar, toolbar, pan |
+| `/settings/profile` | `(app)` | yes | name, password (set/change), delete account |
+| `/invite/[token]` | `(app)` | yes (signed-out → `/login?next=`) | preview + accept |
+
+Protection: `proxy.ts` only (ADR-012). `next` redirects are restricted to same-site paths
+(`safeNextPath`).
+
+## Component tiers
+- `components/ui/`: shadcn primitives + `states`, `error-boundary`, `confirm-dialog`, `hint`.
+- `components/page/`: `workspace-shell` (rail | sidebar | header + content), `workspace-rail`,
+  `workspace-sidebar`, `app-header` (URL-driven search, invite), `user-menu`,
+  `verify-email-banner`.
+- `components/custom/`: `auth/*` forms, `boards/*` (`board-grid`, `board-card`,
+  `board-actions`, `new-board-tile`), `workspaces/*` (`create-workspace-dialog`,
+  `invite-dialog`, `members-panel`, `workspace-settings`), `profile/profile-settings`,
+  `common/input-field` (generic).
+
+## State boundaries
+| State | Where |
+|-------|-------|
+| profile, workspaces, members, invites, boards | TanStack Query (`queryKeys`) |
+| current workspace | derived: `useCurrentWorkspace()` = workspaces query + `[slug]` param |
+| rename-board dialog | React Context (`providers/rename-board-provider`) |
+| search / favourites filter | URL search params |
+| canvas mode, camera | local state in `Canvas` |
+
+## Data-fetch flow
+`hooks/apiFetch` (Bearer from httpOnly cookie via `getAccessToken`, normalized `ApiError`) →
+`lib/actions/*` (`"use server"`, `run()` → `ActionResult`) → `useQuery(unwrap(...))` /
+`useMutation` with `result.error` checks → toast + invalidate.
 
 _Last updated: 2026-11-30_

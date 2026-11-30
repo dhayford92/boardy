@@ -9,28 +9,25 @@ as Miro, with its own name and look. Teams organise boards in workspaces and co-
 infinite canvas with live cursors. The most important property is real-time co-editing that
 never loses work.
 
-**Current state (2026-11-30):** a monorepo being rewritten (milestone M0 done).
-- `frontend/` is still the prototype: Next.js 14 + Convex + Clerk + Liveblocks, with a board
-  dashboard and a canvas shell with live cursors. No canvas layers are saved yet.
-- `backend/` is a FastAPI skeleton with `/health` only.
-
-The target design is in `docs/ARCHITECTURE.md`.
+**Current state (2026-11-30):** M1 done (in review). Self-hosted with `docker compose up`:
+accounts (email + optional GitHub/Google), workspaces with members/invites/roles, boards
+(create, rename, duplicate, delete, search, favourites, private/workspace visibility). The board
+page is a canvas shell: drawing, saving and live presence arrive in M2. Design:
+`docs/ARCHITECTURE.md`.
 
 ## Users & roles
 | Persona | Description | `user_type` |
 |---------|-------------|-------------|
-| User | Anyone with an account. Workspace and board roles decide what they can do | `client` (target) |
+| User | Anyone with an account. Workspace and board roles decide what they can do | `client` |
 
-Current prototype: Clerk users and Clerk organisations, with no roles inside the app.
 
 ## Core flows
-1. Sign up / sign in. Currently Clerk; target is our own email+password + GitHub/Google OAuth.
-2. Create or join a workspace. Currently a Clerk organisation; target is our own workspaces and
-   invites.
+1. Sign up / sign in: email+password, or GitHub/Google when configured.
+2. Create a workspace, or join one by accepting an emailed invite.
 3. Board lifecycle: create, rename, favourite, search, delete.
-4. Real-time co-editing of the canvas, with presence.
-5. Sharing a board with roles or links (target).
-6. Comments, templates, export (target).
+4. Real-time co-editing of the canvas, with presence (M2).
+5. Sharing a board with roles or links (M3).
+6. Comments, templates, export (M4).
 
 ## Out of scope (for now)
 - Anonymous board access, mobile apps, offline-first editing, billing, SSO, an instance-admin
