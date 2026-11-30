@@ -19,3 +19,7 @@ API_V1 = settings.API_PREFIX
 from src.apps.utils.routers.platform_router import router as platform_router
 
 app.include_router(platform_router, prefix=API_V1)
+
+from src.apps.utils.routers.client_config_router import router as client_config_router
+
+app.include_router(client_config_router, prefix=API_V1)

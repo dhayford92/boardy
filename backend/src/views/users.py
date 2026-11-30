@@ -16,4 +16,8 @@ app = FastAPI(
 
 API_V1 = settings.API_PREFIX  # "/api/v1"
 
-# Auth/profile routers land in M1 (see docs/ARCHITECTURE.md section 6).
+from src.apps.users.routers.client_auth_router import profile_router as client_profile_router
+from src.apps.users.routers.client_auth_router import router as client_auth_router
+
+app.include_router(client_auth_router, prefix=API_V1)
+app.include_router(client_profile_router, prefix=API_V1)

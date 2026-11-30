@@ -67,8 +67,9 @@ class TokenDenylistService:
         cutoff = await r.get(f"{self.PREFIX}cutoff:{user_id}")
         if cutoff is None:
             return False
-        # iat has 1 s resolution: a token issued in the same second as the cutoff survives.
-        return issued_at is None or int(issued_at) < int(cutoff)
+        # iat has 1 s resolution. Err on the secure side: tokens from the cutoff second are
+        # revoked too (a sign-in within that same second must simply be repeated).
+        return issued_at is None or int(issued_at) <= int(cutoff)
 
 
 # Global singleton

@@ -16,4 +16,10 @@ app = FastAPI(
 
 API_V1 = settings.API_PREFIX  # "/api/v1"
 
-# Routers are added per milestone (boards, workspaces, realtime: see docs/ARCHITECTURE.md).
+from src.apps.core.routers.client_boards_router import router as client_boards_router
+from src.apps.core.routers.client_workspaces_router import invite_router as client_invite_router
+from src.apps.core.routers.client_workspaces_router import router as client_workspaces_router
+
+app.include_router(client_workspaces_router, prefix=API_V1)
+app.include_router(client_invite_router, prefix=API_V1)
+app.include_router(client_boards_router, prefix=API_V1)

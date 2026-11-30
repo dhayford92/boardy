@@ -10,6 +10,7 @@ from tortoise.transactions import in_transaction
 from src.apps.core.models.core_enum import WorkspaceRole
 from src.apps.core.models.workspace_member_model import WorkspaceMemberModel
 from src.apps.core.models.workspace_model import WorkspaceModel
+from src.apps.users.controllers.auth_controller import user_detail
 from src.apps.users.models.oauth_account_model import OAuthAccountModel
 from src.apps.users.models.user_enum import AccountStatus, ActivityAction
 from src.apps.users.models.user_model import UserModel
@@ -22,7 +23,6 @@ from src.schemas.users.auth_schemas import (
 )
 from src.services.activity.activity_service import ActivityService
 from src.services.auth import PasswordService, token_denylist
-from src.apps.users.controllers.auth_controller import user_detail
 
 logger = logging.getLogger(__name__)
 
