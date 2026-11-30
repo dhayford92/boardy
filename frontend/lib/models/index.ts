@@ -90,3 +90,29 @@ export interface BoardDetail extends Board {
   workspace_name: string;
   workspace_slug: string;
 }
+
+export interface BoardMember {
+  user_id: string;
+  full_name: string;
+  email: string;
+  avatar_url: string | null;
+  role: BoardRole;
+  added_at: string;
+}
+
+export interface ShareLink {
+  id: string;
+  role: BoardRole;
+  created_by_name: string;
+  expires_at: string | null;
+  created_at: string;
+  url: string | null; // only on create
+}
+
+export interface ShareLinkPreview {
+  board_id: string;
+  board_title: string;
+  workspace_name: string;
+  role: BoardRole;
+  created_by_name: string;
+}

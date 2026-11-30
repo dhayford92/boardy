@@ -26,6 +26,10 @@ export const queryKeys = {
     list: (params?: Record<string, unknown>) =>
       params ? ([...queryKeys.boards.all, "list", params] as const) : ([...queryKeys.boards.all, "list"] as const),
     detail: (id: string) => [...queryKeys.boards.all, "detail", id] as const,
+    shared: () => [...queryKeys.boards.all, "shared"] as const,
+    members: (id: string) => [...queryKeys.boards.all, "members", id] as const,
+    shareLinks: (id: string) => [...queryKeys.boards.all, "share-links", id] as const,
+    sharePreview: (token: string) => [...queryKeys.boards.all, "share-preview", token] as const,
   },
 } as const;
 

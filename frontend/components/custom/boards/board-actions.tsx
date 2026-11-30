@@ -20,12 +20,14 @@ interface BoardActionsProps {
   children: React.ReactNode; // the trigger
   board: { id: string; title: string };
   canManage: boolean; // creator or workspace admin: may delete
+  canDuplicate?: boolean; // workspace members only (guests can't copy a board out)
+  canRename?: boolean; // editors
   side?: "top" | "right" | "bottom" | "left";
   sideOffset?: number;
   onDeleted?: () => void;
 }
 
-export default function BoardActions({ children, board, canManage, side, sideOffset, onDeleted }: BoardActionsProps) {
+export default function BoardActions({ children, board, canManage, canDuplicate = true, canRename = true, side, sideOffset, onDeleted }: BoardActionsProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const openRename = useRenameBoard();
@@ -73,15 +75,19 @@ export default function BoardActions({ children, board, canManage, side, sideOff
         <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
         {/* Cards are links: keep menu clicks from navigating. */}
         <DropdownMenuContent className="w-56" side={side} sideOffset={sideOffset} onClick={(e) => e.stopPropagation()}>
-          <DropdownMenuItem onSelect={() => openRename(board)}>
-            <PencilIcon /> Rename
-          </DropdownMenuItem>
+          {canRename && (
+            <DropdownMenuItem onSelect={() => openRename(board)}>
+              <PencilIcon /> Rename
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={copyLink}>
             <Link2Icon /> Copy board link
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={duplicate.isPending} onSelect={() => duplicate.mutate()}>
-            <CopyIcon /> Duplicate
-          </DropdownMenuItem>
+          {canDuplicate && (
+            <DropdownMenuItem disabled={duplicate.isPending} onSelect={() => duplicate.mutate()}>
+              <CopyIcon /> Duplicate
+            </DropdownMenuItem>
+          )}
           {canManage && (
             <>
               <DropdownMenuSeparator />

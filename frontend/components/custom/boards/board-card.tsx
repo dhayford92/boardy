@@ -15,9 +15,11 @@ interface BoardCardProps {
   board: Board;
   currentUserId: string | undefined;
   canManage: boolean;
+  canDuplicate?: boolean;
+  canRename?: boolean;
 }
 
-export default function BoardCard({ board, currentUserId, canManage }: BoardCardProps) {
+export default function BoardCard({ board, currentUserId, canManage, canDuplicate = true, canRename = true }: BoardCardProps) {
   const queryClient = useQueryClient();
   const favorite = useMutation({
     mutationFn: () => setFavorite(board.id, !board.is_favorite),
@@ -26,7 +28,7 @@ export default function BoardCard({ board, currentUserId, canManage }: BoardCard
         toast.error(result.error);
         return;
       }
-      await queryClient.invalidateQueries({ queryKey: queryKeys.boards.list() });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.boards.all }); // workspace + shared lists
     },
   });
 
@@ -39,7 +41,7 @@ export default function BoardCard({ board, currentUserId, canManage }: BoardCard
         <div className="relative flex-1 bg-amber-50">
           <Image src={board.thumbnail_url ?? boardPlaceholder(board.id)} alt="" fill className="object-contain p-6" />
           <div className="absolute inset-0 bg-black opacity-0 transition-opacity group-hover:opacity-40" />
-          <BoardActions board={board} canManage={canManage} side="right">
+          <BoardActions board={board} canManage={canManage} canDuplicate={canDuplicate} canRename={canRename} side="right">
             <button
               type="button"
               aria-label={`Actions for ${board.title}`}
