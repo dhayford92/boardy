@@ -4,6 +4,14 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-01 (fix: duplicate copies images)
+- Duplicate board now copies image assets (ADR-020): new objects under the copy's prefix, new
+  `assets` rows, and asset ids rewritten in the copy's Yjs document. Images from boards the
+  duplicator can't see are not copied. Copied objects are cleaned up if the transaction fails.
+  `DocumentStore.copy` removed.
+- Tests: `tests/test_duplicate.py` (3: own images survive the source going private, invisible
+  images not copied, boards without images); suite 85 passed.
+
 ## 2026-12-01 (M4: templates; realtime keep-alive fix)
 - Templates (ADR-019): migration `6_…_m4_board_templates`. Four built-ins in code
   (`template_docs.py`). `GET /templates`, `POST /boards/{id}/save-as-template` (images left out,

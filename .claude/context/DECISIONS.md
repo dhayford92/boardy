@@ -3,6 +3,29 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-020: Duplicating a board copies its images
+- **Date:** 2026-12-01
+- **Status:** accepted (fixes the Duplicate problem noted in ADR-019)
+- **Problem:** Duplicate copied the Yjs document as is, so image layers kept the source
+  board's asset ids. Asset reads are checked against the asset's board, so anyone who could
+  see the copy but not the source (e.g. after the source went private) got broken images. The
+  copy also broke for good once the source was purged (the purge deletes `{board_id}/`).
+- **Decisions:**
+  - `src/services/boards/board_copy.py` (`BoardCopier`): for each asset referenced by image
+    layers, a storage copy to `{copy_id}/{new_id}.{ext}`, a new `assets` row (READY, uploaded_by
+    = the duplicator), and the ids rewritten in the copy's document with pycrdt. One copy per
+    asset, however many layers use it.
+  - An asset of another board (e.g. a board duplicated before this fix) is copied only if the
+    duplicator can see that board. Otherwise the reference is left as is: duplicating must never
+    expose an image the caller couldn't already open.
+  - Storage first, outside the transaction (the copy board's id is pre-generated). Then one
+    transaction creates the board, its snapshot and the asset rows. If that fails, the copied
+    objects are deleted (`discard`).
+  - `DocumentStore.copy` was removed (its only user was Duplicate).
+- **Consequences:** Duplicating costs one object copy per distinct image. Boards duplicated
+  before this change keep their old references. Templates could now include images with the
+  same copier (ADR-019 leaves them out).
+
 ## ADR-019: Board templates (M4), superseding the template columns on `boards`
 - **Date:** 2026-12-01
 - **Status:** accepted (the user chose this over docs/ARCHITECTURE.md's `boards.is_template` +

@@ -58,11 +58,3 @@ class DocumentStore:
                                               "updated_at"])
             if folded_update_ids:
                 await BoardDocumentUpdateModel.filter(id__in=folded_update_ids).delete()
-
-    @staticmethod
-    async def copy(source_board_id: UUID, target_board_id: UUID) -> None:
-        """Duplicate a board's content (used by 'duplicate board')."""
-        loaded = await DocumentStore.load(source_board_id)
-        if loaded.state:
-            await BoardDocumentModel.create(board_id=target_board_id, snapshot=loaded.state,
-                                            snapshot_version=1, compacted_at=datetime.now(UTC))
