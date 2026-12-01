@@ -1,8 +1,11 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getStroke } from "perfect-freehand";
-import { EyeIcon, LoaderIcon, WifiOffIcon } from "lucide-react";
+import { EyeIcon, LoaderIcon, MessageSquareIcon, WifiOffIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { useBoardConnection } from "@/hooks/use-board-connection";
+import { useRefreshComments, useThreads } from "@/hooks/use-comments";
 import { useLayerIds, useLayers, usePeers, useUndoState } from "@/hooks/use-board-store";
 import { useThumbnailSync } from "@/hooks/use-thumbnail-sync";
 import { useProfile } from "@/hooks/use-workspaces";
@@ -31,9 +34,11 @@ import {
   translateLayers,
   updateLayer,
 } from "@/lib/board/mutations";
-import type { BoardDetail } from "@/lib/models";
+import type { BoardDetail, CommentAnchor, CommentThread } from "@/lib/models";
 import { toast } from "sonner";
 import { CanvasMode, LayerType, isBox, type Camera, type CanvasState, type Point, type Side, type XYWH } from "@/types/canvas";
+import CommentsLayer, { anchorPoint } from "./comments-layer";
+import CommentsPanel, { type PanelTab } from "./comments-panel";
 import ExportMenu from "./export-menu";
 import Info from "./info";
 import { LayerPreview } from "./layers/layer-preview";
@@ -49,7 +54,8 @@ const CONNECTOR_COLOR = "#1f2937";
 
 /** Realtime board canvas. Key this component by board id (one Yjs doc per mount). */
 export default function Canvas({ board }: { board: BoardDetail }) {
-  const { doc, store, undoManager, provider, status, synced, role } = useBoardConnection(board.id);
+  const refreshComments = useRefreshComments(board.id);
+  const { doc, store, undoManager, provider, status, synced, role } = useBoardConnection(board.id, refreshComments);
   const layerIds = useLayerIds(store);
   const layers = useLayers(store);
   const peers = usePeers(provider);
@@ -57,6 +63,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   const { data: me } = useProfile();
   const myColor = me ? colorForUser(me.id) : "#2563eb";
   const readOnly = role !== null && role !== "editor";
+  const canComment = role === "editor" || role === "commenter";
   useThumbnailSync(board.id, doc, store, role === "editor" && synced);
 
   const svgRef = useRef<SVGSVGElement>(null);
@@ -67,6 +74,15 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   const [fill, setFillColor] = useState(PALETTE[0]);
   const [pencilDraft, setPencilDraft] = useState<number[][] | null>(null);
   const lastCursorSent = useRef(0);
+
+  // ==== comments (ADR-018) ===================================================
+  const [activeThread, setActiveThread] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState<CommentAnchor | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [panelTab, setPanelTab] = useState<PanelTab>("open");
+  const openThreads = useThreads(board.id, "open").data;
+  const resolvedThreads = useThreads(board.id, "resolved", panelOpen && panelTab === "resolved").data;
+  const threads = useMemo(() => [...(openThreads ?? []), ...(resolvedThreads ?? [])], [openThreads, resolvedThreads]);
 
   // Layers deleted by someone else drop out of our selection automatically.
   const selection = useMemo(() => selected.filter((id) => layers.has(id)), [selected, layers]);
@@ -152,6 +168,8 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         e.preventDefault();
         if (!readOnly) redo();
       } else if (e.key === "Escape") {
+        setCommentDraft(null);
+        setActiveThread(null);
         setSelected([]);
         setEditingId(null);
         setCanvasState({ mode: CanvasMode.None });
@@ -168,6 +186,21 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     const point = pointerToCanvas(e, camera);
     setEditingId(null);
     undoManager.stopCapturing(); // each gesture is its own undo step
+
+    if (canvasState.mode === CanvasMode.Commenting) {
+      if (!canComment) return;
+      // On a shape: pin to it (the pin follows the shape). Otherwise: pin to the point.
+      const hit = hitTest(layerIds, layers, point);
+      const target = hit ? layers.get(hit) : undefined;
+      setCommentDraft(
+        hit && isBox(target)
+          ? { x: point.x, y: point.y, layer_id: hit, dx: point.x - target.x, dy: point.y - target.y }
+          : { x: point.x, y: point.y },
+      );
+      setActiveThread(null);
+      return;
+    }
+    setActiveThread(null);
 
     if (canvasState.mode === CanvasMode.Inserting) {
       if (!readOnly) {
@@ -189,7 +222,8 @@ export default function Canvas({ board }: { board: BoardDetail }) {
 
   const onLayerPointerDown = useCallback(
     (e: React.PointerEvent, id: string) => {
-      if (canvasState.mode === CanvasMode.Pencil || canvasState.mode === CanvasMode.Inserting) return; // let it reach the canvas
+      if (canvasState.mode === CanvasMode.Pencil || canvasState.mode === CanvasMode.Inserting || canvasState.mode === CanvasMode.Commenting)
+        return; // let it reach the canvas
       if (e.button !== 0 || editingId === id) return; // clicks inside the text being edited
       e.stopPropagation();
       svgRef.current?.setPointerCapture(e.pointerId);
@@ -336,7 +370,10 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   }, [undoManager]);
 
   const cursor =
-    canvasState.mode === CanvasMode.Pencil || canvasState.mode === CanvasMode.Inserting || canvasState.mode === CanvasMode.Connecting
+    canvasState.mode === CanvasMode.Pencil ||
+    canvasState.mode === CanvasMode.Inserting ||
+    canvasState.mode === CanvasMode.Connecting ||
+    canvasState.mode === CanvasMode.Commenting
       ? "crosshair"
       : "default";
   const connectDraft =
@@ -345,7 +382,29 @@ export default function Canvas({ board }: { board: BoardDetail }) {
 
   return (
     <main className="relative h-screen w-full touch-none overflow-hidden bg-neutral-100 select-none dark:bg-neutral-900">
-      <Info board={board} actions={<ExportMenu title={board.title} store={store} selection={selection} />} />
+      <Info
+        board={board}
+        actions={
+          <>
+            <Hint label="Comments" sideOffset={10}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={openThreads?.length ? `Comments (${openThreads.length} open)` : "Comments"}
+                aria-pressed={panelOpen}
+                className="relative"
+                onClick={() => setPanelOpen((o) => !o)}
+              >
+                <MessageSquareIcon />
+                {!!openThreads?.length && (
+                  <span className="absolute top-0.5 right-0.5 rounded-full bg-blue-600 px-1 text-[10px] leading-4 text-white">{openThreads.length}</span>
+                )}
+              </Button>
+            </Hint>
+            <ExportMenu title={board.title} store={store} selection={selection} />
+          </>
+        }
+      />
       <Participants peers={peers} me={me ? { id: me.id, name: me.full_name, color: myColor } : null} />
       <Toolbar
         canvasState={canvasState}
@@ -355,6 +414,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         undo={undo}
         redo={redo}
         readOnly={readOnly}
+        canComment={canComment}
         uploading={uploading}
         onImage={() => fileInputRef.current?.click()}
       />
@@ -443,6 +503,36 @@ export default function Canvas({ board }: { board: BoardDetail }) {
           <CursorsPresence peers={peers} camera={camera} />
         </g>
       </svg>
+      <CommentsLayer
+        boardId={board.id}
+        threads={threads}
+        layers={layers}
+        camera={camera}
+        activeId={activeThread}
+        onActivate={(id) => {
+          setCommentDraft(null);
+          setActiveThread(id);
+        }}
+        draft={commentDraft}
+        onDraftDone={() => setCommentDraft(null)}
+        canComment={canComment}
+      />
+      {panelOpen && (
+        <CommentsPanel
+          boardId={board.id}
+          tab={panelTab}
+          onTab={setPanelTab}
+          openThreads={openThreads ?? []}
+          activeId={activeThread}
+          onFocus={(t: CommentThread) => {
+            const p = anchorPoint(t.anchor, layers);
+            setCamera((c) => ({ ...c, x: window.innerWidth / 2 - p.x * c.zoom, y: window.innerHeight / 2 - p.y * c.zoom }));
+            setCommentDraft(null);
+            setActiveThread(t.id);
+          }}
+          onClose={() => setPanelOpen(false)}
+        />
+      )}
     </main>
   );
 }

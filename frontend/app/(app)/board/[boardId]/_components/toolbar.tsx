@@ -4,6 +4,7 @@ import {
   FrameIcon,
   ImageIcon,
   LoaderIcon,
+  MessageSquarePlusIcon,
   MousePointer2Icon,
   MoveUpRightIcon,
   PencilIcon,
@@ -24,6 +25,7 @@ interface ToolbarProps {
   canUndo: boolean;
   canRedo: boolean;
   readOnly?: boolean;
+  canComment?: boolean; // editors and commenters
   uploading?: boolean;
   onImage: () => void;
 }
@@ -38,7 +40,7 @@ const INSERT_TOOLS: { label: string; icon: typeof TypeIcon; type: InsertableLaye
 
 const SELECT_MODES = new Set([CanvasMode.None, CanvasMode.Translating, CanvasMode.SelectionNet, CanvasMode.Pressing, CanvasMode.Resizing]);
 
-export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUndo, canRedo, readOnly = false, uploading = false, onImage }: ToolbarProps) {
+export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUndo, canRedo, readOnly = false, canComment = false, uploading = false, onImage }: ToolbarProps) {
   return (
     <div className="absolute top-1/2 left-2 flex -translate-y-1/2 flex-col gap-y-4">
       <div className="bg-background flex flex-col items-center gap-y-1 rounded-md p-1.5 shadow-md">
@@ -78,6 +80,13 @@ export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUn
           isDisabled={readOnly || uploading}
           onClick={onImage}
         />
+        <ToolButton
+          label="Comment"
+          icon={MessageSquarePlusIcon}
+          isDisabled={!canComment}
+          onClick={() => setCanvasState({ mode: CanvasMode.Commenting })}
+          isActive={canvasState.mode === CanvasMode.Commenting}
+        />
       </div>
       <div className="bg-background flex flex-col items-center rounded-md p-1.5 shadow-md">
         <ToolButton label="Undo (Ctrl+Z)" icon={Undo2Icon} onClick={undo} isDisabled={!canUndo} />
@@ -88,5 +97,5 @@ export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUn
 }
 
 export function ToolbarSkeleton() {
-  return <div className="bg-background absolute top-1/2 left-2 h-[440px] w-[52px] -translate-y-1/2 rounded-md shadow-md" />;
+  return <div className="bg-background absolute top-1/2 left-2 h-[480px] w-[52px] -translate-y-1/2 rounded-md shadow-md" />;
 }
