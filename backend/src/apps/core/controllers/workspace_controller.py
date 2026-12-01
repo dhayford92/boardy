@@ -37,6 +37,7 @@ from src.services.access.access_service import WorkspaceAccessService
 from src.services.activity.activity_service import ActivityService
 from src.services.email.email_service import email_service
 from src.services.realtime.room_manager import room_manager
+from src.services.storage.avatars import avatar_url
 from src.services.workspace.workspace_service import WorkspaceService
 
 logger = logging.getLogger(__name__)
@@ -135,7 +136,7 @@ class WorkspaceController:
             .prefetch_related("user")
         data = [WorkspaceMemberTableSchema(
             user_id=m.user.id, full_name=m.user.full_name, email=m.user.email,
-            avatar_url=m.user.avatar_url, role=m.role, joined_at=m.created_at) for m in rows]
+            avatar_url=avatar_url(m.user), role=m.role, joined_at=m.created_at) for m in rows]
         return create_paginated_response(data, params.page, params.limit, total)
 
     @staticmethod

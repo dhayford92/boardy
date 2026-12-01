@@ -73,10 +73,10 @@ class StorageService:
             "put_object", Params={"Bucket": self.bucket, "Key": key, "ContentType": content_type},
             ExpiresIn=settings.ASSET_UPLOAD_URL_SECONDS)
 
-    def read_url(self, key: str) -> str:
+    def read_url(self, key: str, expires_in: int | None = None) -> str:
         return self._public.generate_presigned_url(
             "get_object", Params={"Bucket": self.bucket, "Key": key},
-            ExpiresIn=settings.ASSET_READ_URL_SECONDS)
+            ExpiresIn=expires_in or settings.ASSET_READ_URL_SECONDS)
 
     # ── object operations ────────────────────────────────────────────────────
     async def head(self, key: str) -> dict | None:

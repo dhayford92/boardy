@@ -27,3 +27,25 @@ export async function deleteAccount() {
   if (result.error === null) await clearTokenCookies();
   return result;
 }
+
+export interface AvatarUpload {
+  avatar_id: string;
+  upload_url: string; // presigned PUT straight to object storage, PNG only
+  upload_headers: Record<string, string>;
+  expires_in: number;
+  max_bytes: number;
+}
+
+export async function createAvatarUpload() {
+  return run(() => apiFetch<AvatarUpload>({ method: "POST", url: API_URLS.PROFILE.AVATAR, autoAuth: true }));
+}
+
+export async function completeAvatar(avatarId: string) {
+  return run(() =>
+    apiFetch<User>({ method: "POST", url: API_URLS.PROFILE.AVATAR_COMPLETE, data: { avatar_id: avatarId }, autoAuth: true }),
+  );
+}
+
+export async function removeAvatar() {
+  return run(() => apiFetch<User>({ method: "DELETE", url: API_URLS.PROFILE.AVATAR, autoAuth: true }));
+}

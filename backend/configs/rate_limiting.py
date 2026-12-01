@@ -34,3 +34,4 @@ class RateLimitConfig:
     DELETE_RESOURCE = "30/minute"
     REALTIME_TICKET = "60/minute"
     THUMBNAIL_UPLOAD = "10/minute"
+    AVATAR_UPLOAD = "10/minute"

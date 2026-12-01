@@ -53,6 +53,18 @@ class UpdateProfileSchema(BaseModel):
     full_name: FullName | None = None
 
 
+class CompleteAvatarSchema(BaseModel):
+    avatar_id: UUID
+
+
+class AvatarUploadSchema(BaseModel):
+    avatar_id: UUID
+    upload_url: str  # presigned PUT, PNG only
+    upload_headers: dict[str, str]
+    expires_in: int
+    max_bytes: int
+
+
 class ChangePasswordSchema(BaseModel):
     current_password: str | None = Field(default=None, max_length=128)  # omit if none set
     new_password: Password

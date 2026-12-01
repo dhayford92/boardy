@@ -34,6 +34,7 @@ from src.services.activity.activity_service import ActivityService
 from src.services.auth import JWTService, PasswordService, token_denylist
 from src.services.email.email_service import email_service
 from src.services.oauth.oauth_service import OAuthService
+from src.services.storage.avatars import avatar_url
 from src.services.workspace.workspace_service import WorkspaceService
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ def _bad_request(detail: str, code: str) -> HTTPException:
 
 def user_detail(user: UserModel) -> UserDetailSchema:
     return UserDetailSchema(
-        id=user.id, email=user.email, full_name=user.full_name, avatar_url=user.avatar_url,
+        id=user.id, email=user.email, full_name=user.full_name, avatar_url=avatar_url(user),
         is_email_verified=user.is_email_verified, has_password=user.password_hash is not None,
         created_at=user.created_at,
     )

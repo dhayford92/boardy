@@ -11,6 +11,7 @@ from src.apps.core.models.core_enum import WorkspaceRole
 from src.apps.core.models.workspace_member_model import WorkspaceMemberModel
 from src.apps.core.models.workspace_model import WorkspaceModel
 from src.apps.users.controllers.auth_controller import user_detail
+from src.apps.users.controllers.avatar_controller import AvatarController
 from src.apps.users.models.oauth_account_model import OAuthAccountModel
 from src.apps.users.models.user_enum import AccountStatus, ActivityAction
 from src.apps.users.models.user_model import UserModel
@@ -95,10 +96,12 @@ class ProfileController:
             user.full_name = "Deleted user"
             user.password_hash = None
             user.avatar_url = None
+            user.avatar_key = None
             user.deleted_at = now
             await user.save()
             await ActivityService.log(user.id, ActivityAction.DELETE, "user", user.id,
                                       request=request)
+        await AvatarController.delete_files(user.id)  # storage: after the commit
         await token_denylist.revoke_tokens_issued_before_now(user.id)
         await room_manager.revalidate_user(user.id)
         return SuccessResponse(message="Account deleted")

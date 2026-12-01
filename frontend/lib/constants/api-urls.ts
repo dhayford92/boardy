@@ -51,6 +51,8 @@ export const AUTH_URLS = {
 export const PROFILE_URLS = {
   ME: buildUrl("/client/profile"),
   PASSWORD: buildUrl("/client/profile/password"),
+  AVATAR: buildUrl("/client/profile/avatar"),
+  AVATAR_COMPLETE: buildUrl("/client/profile/avatar/complete"),
 } as const;
 
 export const CORE_URLS = {

@@ -14,7 +14,6 @@ import logging
 import uuid
 from uuid import UUID
 
-from fastapi import HTTPException, status
 from tortoise.transactions import in_transaction
 
 from configs.settings import settings
@@ -25,13 +24,11 @@ from src.schemas.core.board_schemas import (
     ThumbnailSchema,
     ThumbnailUploadSchema,
 )
-from src.schemas.shared.base import ErrorCodes
 from src.services.access.access_service import BoardAccessService
 from src.services.storage.storage_service import storage_service
+from src.services.storage.uploads import verify_png_upload
 
 logger = logging.getLogger(__name__)
-
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 def thumbnail_key(board_id: UUID, thumbnail_id: UUID) -> str:
@@ -42,10 +39,6 @@ def thumbnail_key(board_id: UUID, thumbnail_id: UUID) -> str:
 def thumbnail_url(key: str | None) -> str | None:
     """Presigned GET for a board's preview (pure signing, no network)."""
     return storage_service.read_url(key) if key else None
-
-
-def _rejected(detail: str, code: str = ErrorCodes.ASSET_TYPE_NOT_ALLOWED) -> HTTPException:
-    return HTTPException(status.HTTP_400_BAD_REQUEST, detail=detail, headers={"X-Error-Code": code})
 
 
 class ThumbnailController:
@@ -69,17 +62,7 @@ class ThumbnailController:
         if board.thumbnail_key == key:
             return ThumbnailSchema(thumbnail_url=thumbnail_url(key))  # idempotent
 
-        head = await storage_service.head(key)
-        if head is None:
-            raise _rejected("Thumbnail upload not found", ErrorCodes.INVALID_INPUT)
-        problem = None
-        if int(head.get("ContentLength", 0)) > settings.THUMBNAIL_MAX_BYTES:
-            problem = _rejected("Thumbnail is too large", ErrorCodes.ASSET_TOO_LARGE)
-        elif not (await storage_service.read_prefix(key)).startswith(PNG_MAGIC):
-            problem = _rejected("Thumbnail must be a PNG image")
-        if problem:
-            await storage_service.delete(key)
-            raise problem
+        await verify_png_upload(key, settings.THUMBNAIL_MAX_BYTES, "Thumbnail")
 
         # Lock the row so two editors finishing at once can't both keep the same "old" key
         # and orphan one another's upload. update() leaves updated_at alone: a new preview

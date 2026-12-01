@@ -38,6 +38,7 @@ from src.schemas.shared.responses import SuccessResponse
 from src.services.access.access_service import BOARD_ROLE_RANK, BoardAccessService
 from src.services.activity.activity_service import ActivityService
 from src.services.realtime.room_manager import room_manager
+from src.services.storage.avatars import avatar_url
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +73,7 @@ class SharingController:
         total = await query.count()
         rows = await query.offset(params.offset).limit(params.limit).prefetch_related("user")
         data = [BoardMemberTableSchema(user_id=m.user.id, full_name=m.user.full_name,
-                                       email=m.user.email, avatar_url=m.user.avatar_url,
+                                       email=m.user.email, avatar_url=avatar_url(m.user),
                                        role=m.role, added_at=m.created_at) for m in rows]
         return create_paginated_response(data, params.page, params.limit, total)
 

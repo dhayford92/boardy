@@ -107,6 +107,8 @@ class Settings(BaseSettings):
     ASSET_UPLOAD_URL_SECONDS: int = Field(default=300)
     ASSET_READ_URL_SECONDS: int = Field(default=300)
     THUMBNAIL_MAX_BYTES: int = Field(default=1024 * 1024)  # board preview PNG
+    AVATAR_MAX_BYTES: int = Field(default=512 * 1024)  # 256x256 PNG made in the browser
+    AVATAR_READ_URL_SECONDS: int = Field(default=3600)  # avatars sit in long-lived UI
 
     # ── Rate limiting ────────────────────────────────────────────────────────
     RATE_LIMIT_ENABLED: bool = Field(default=True)

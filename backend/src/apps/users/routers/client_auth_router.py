@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, Request, status
 
 from configs.rate_limiting import RateLimitConfig, limiter
 from src.apps.users.controllers.auth_controller import AuthController
+from src.apps.users.controllers.avatar_controller import AvatarController
 from src.apps.users.controllers.profile_controller import ProfileController
 from src.apps.users.models.user_enum import OAuthProvider
 from src.libs.auth import CurrentClientUser
@@ -12,7 +13,9 @@ from src.schemas.shared.responses import SuccessResponse
 from src.schemas.shared.token import RefreshRequest, TokenResponse
 from src.schemas.users.auth_schemas import (
     AuthResponse,
+    AvatarUploadSchema,
     ChangePasswordSchema,
+    CompleteAvatarSchema,
     ForgotPasswordSchema,
     LoginSchema,
     LogoutSchema,
@@ -131,3 +134,22 @@ async def change_password(request: Request, auth: CurrentClientUser, body: Chang
 async def delete_account(request: Request, auth: CurrentClientUser):
     """Delete the account (soft delete + anonymise)."""
     return await ProfileController.delete_account(auth, request)
+
+
+@profile_router.post("/avatar", response_model=AvatarUploadSchema, status_code=status.HTTP_201_CREATED)
+@limiter.limit(RateLimitConfig.AVATAR_UPLOAD)
+async def create_avatar_upload(request: Request, auth: CurrentClientUser):
+    """Presigned PUT for a new profile picture (256x256 PNG made in the browser)."""
+    return await AvatarController.create_upload(auth)
+
+
+@profile_router.post("/avatar/complete", response_model=UserDetailSchema)
+async def complete_avatar_upload(request: Request, auth: CurrentClientUser, body: CompleteAvatarSchema):
+    """Verify the uploaded PNG and make it the profile picture."""
+    return await AvatarController.complete(auth, body, request)
+
+
+@profile_router.delete("/avatar", response_model=UserDetailSchema)
+async def remove_avatar(request: Request, auth: CurrentClientUser):
+    """Remove the profile picture (back to initials)."""
+    return await AvatarController.remove(auth, request)
