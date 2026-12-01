@@ -3,6 +3,31 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-017: Board export (PNG / SVG / PDF) in the browser (M4)
+- **Date:** 2026-12-01
+- **Status:** accepted
+- **Decisions:**
+  - Export runs entirely in the browser with the renderer thumbnails already use. The
+    thumbnail code was split into `lib/board/render.ts` (layers → standalone SVG, image
+    inlining, rasterising) and `thumbnail.ts` (framing + upload). No server endpoint: the client
+    has the document, and every role, including viewers, can export what it can already see.
+  - Scope: the whole board, or the selection when there is one ("Selection only", on by
+    default). A selected frame brings its contents; connectors come along when both ends are
+    included. Exported files get 40 units of margin and a white background.
+  - **SVG** at 1× (images inlined up to 2048 px). **PNG** at 2×, reduced as needed to stay
+    under 8192 px a side and 40 M px in total (browser canvas limits). **PDF** is one page the
+    size of the board (1 px = 0.75 pt, capped at the 14 400 pt PDF maximum) with that PNG
+    embedded via `jspdf`, which is imported dynamically so it only loads on a PDF export.
+  - PDF is **raster, not vector**: text isn't selectable, and it looks exactly like the PNG. A
+    vector PDF would need `svg2pdf.js` on top of jspdf. Revisit if people ask for it.
+  - Text uses the system font (an SVG drawn as an image can't load the app's Geist web font)
+    and now wraps with real metrics (`measureText`) instead of an estimated character width.
+    Thumbnails benefit too.
+  - `rasterize` draws from a Blob URL instead of a data URL (large boards with inlined images
+    make very long data URLs).
+- **Consequences:** Exports can differ slightly from the canvas in font and line breaks. Very
+  large boards export at reduced PNG/PDF resolution rather than failing.
+
 ## ADR-016: Uploaded avatars
 - **Date:** 2026-12-01
 - **Status:** accepted

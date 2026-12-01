@@ -4,6 +4,19 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-01 (M4: export)
+- Board export to PNG (2×), SVG and PDF from a new Export menu (download icon) in the board's
+  top bar, for every role (ADR-017). "Selection only" exports just the selected layers (frame
+  contents and connectors included).
+- `lib/board/render.ts`: the shared SVG renderer, split out of `thumbnail.ts`. Text wrapping
+  now uses `measureText`, and `rasterize` uses a Blob URL. `lib/board/export.ts` handles
+  canvas-size limits, PDF page sizing and file names. `export-menu.tsx`; `Info` takes an
+  `actions` slot.
+- New dependency: `jspdf` 4.2.1 (planned in docs/ARCHITECTURE.md), loaded on demand.
+- Browser-verified (production build): PNG 1978×668 (2× the content plus margin); SVG and PDF
+  match the canvas; PDF is 1 page of 741.6×250.65 pt with the title metadata; a 1-note
+  selection exports 480×480. Downloads were intercepted in the page, so no files were saved.
+
 ## 2026-12-01 (M3: avatar uploads)
 - Migration `4_…_m3_avatar_key`: `users.avatar_key`. Endpoints `POST /profile/avatar`,
   `POST /profile/avatar/complete`, `DELETE /profile/avatar` (ADR-016). Settings
