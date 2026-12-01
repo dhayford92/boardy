@@ -31,3 +31,16 @@ export async function completeAsset(assetId: string, input: { width?: number; he
     }),
   );
 }
+
+/** Copies of other boards' images on this board, for pasting layers across boards (ADR-024).
+ * Only images the caller may open are copied: unmapped ids stay as they were. */
+export async function copyAssets(boardId: string, assetIds: string[]) {
+  return run(() =>
+    apiFetch<{ assets: Record<string, string> }>({
+      method: "POST",
+      url: buildUrl(`/client/boards/${encodeURIComponent(boardId)}/assets/copy`, "core"),
+      data: { asset_ids: assetIds },
+      autoAuth: true,
+    }),
+  );
+}

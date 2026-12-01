@@ -27,7 +27,7 @@ from src.schemas.core.sharing_schemas import (
 from src.schemas.shared.base import ErrorCodes
 from src.services.access.access_service import BoardAccessService
 from src.services.activity.activity_service import ActivityService
-from src.services.boards.board_copy import board_asset_resolver, board_asset_rows
+from src.services.boards.board_copy import CopiedImage, board_asset_resolver, board_asset_rows
 from src.services.storage.storage_service import storage_service
 
 logger = logging.getLogger(__name__)
@@ -139,9 +139,8 @@ class AssetController:
             if not await storage_service.copy(source.storage_key, key):
                 continue
             mapping[asset_id] = str(new_id)
-            rows.extend(board_asset_rows(
-                [type("Copied", (), {"id": new_id, "storage_key": key, "source": source})()],
-                board.id, auth.user_id))
+            rows.extend(board_asset_rows([CopiedImage(id=new_id, storage_key=key, source=source)],
+                                         board.id, auth.user_id))
         if rows:
             await AssetModel.bulk_create(rows)
         return CopiedAssetsSchema(assets=mapping)

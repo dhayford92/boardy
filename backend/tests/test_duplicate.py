@@ -96,3 +96,35 @@ def test_boards_without_images_still_duplicate(client, outbox):
     assert set(_layers(client, owner, copy["id"])) == {"box"}
     empty = _board(client, owner)
     assert client.post(f"{BOARDS}/{empty['id']}/duplicate", headers=owner["headers"]).status_code == 201
+
+
+def test_copy_assets_into_another_board(client, outbox):
+    """Pasting layers across boards (ADR-024): the target board gets its own image copies, but
+    only of images the caller can open."""
+    owner = register(client)
+    member = _member(client, owner)
+    source = _board(client, owner)
+    target = _board(client, owner)
+    asset_id = _image(client, owner, source["id"])
+    hidden = _board(client, owner, visibility="private")
+    hidden_asset = _image(client, owner, hidden["id"])
+
+    res = client.post(f"{BOARDS}/{target['id']}/assets/copy", headers=member["headers"],
+                      json={"asset_ids": [asset_id, hidden_asset, str(uuid.uuid4())]})
+    assert res.status_code == 200, res.text
+    mapping = res.json()["assets"]
+    assert set(mapping) == {asset_id}  # the private board's image and the unknown id are skipped
+    read = client.get(f"{ASSETS}/{mapping[asset_id]}", headers=member["headers"])
+    assert read.status_code == 200 and httpx.get(read.json()["url"]).content == PNG
+
+    from src.apps.core.models.asset_model import AssetModel
+    row = client.portal.call(lambda: AssetModel.get(id=uuid.UUID(mapping[asset_id])))
+    assert str(row.board_id) == target["id"]
+
+    viewer_board = _board(client, owner)
+    link = client.post(f"{BOARDS}/{viewer_board['id']}/share-links", headers=owner["headers"],
+                       json={"role": "viewer"}).json()
+    viewer = register(client)
+    client.post(f"/core/api/v1/client/share-links/{link['url'].rsplit('/', 1)[1]}/join", headers=viewer["headers"])
+    assert client.post(f"{BOARDS}/{viewer_board['id']}/assets/copy", headers=viewer["headers"],
+                       json={"asset_ids": [asset_id]}).status_code == 403

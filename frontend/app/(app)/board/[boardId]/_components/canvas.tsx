@@ -12,16 +12,33 @@ import { useProfile } from "@/hooks/use-workspaces";
 import {
   PALETTE,
   colorForUser,
-  frameContents,
   hitFrameTitle,
   hitTest,
   intersecting,
   pointerToCanvas,
-  resizeBounds,
+  centerOf,
+  resizeRotated,
   selectionBounds as computeSelectionBounds,
   svgPathFromStroke,
 } from "@/lib/board/geometry";
 import { uploadImage } from "@/lib/board/upload";
+import {
+  CLIPBOARD_MIME,
+  alignLayers,
+  copyPayload,
+  distributeLayers,
+  expandSelection,
+  groupLayers,
+  parseClipboard,
+  pasteLayers,
+  payloadBounds,
+  rotateLayers,
+  setLocked,
+  ungroupLayers,
+  withGroup,
+  type ClipboardData,
+} from "@/lib/board/arrange";
+import { copyAssets } from "@/lib/actions/assets";
 import {
   deleteLayers,
   imageLayer,
@@ -39,7 +56,7 @@ import {
 } from "@/lib/board/mutations";
 import type { BoardDetail, CommentAnchor, CommentThread } from "@/lib/models";
 import { toast } from "sonner";
-import { CanvasMode, LayerType, ShapeKind, isBox, isShaped, type Camera, type CanvasState, type Layer, type Point, type Side, type XYWH } from "@/types/canvas";
+import { CanvasMode, LayerType, ShapeKind, canRotate, isBox, isShaped, type Camera, type CanvasState, type Layer, type Point, type Side, type XYWH } from "@/types/canvas";
 import CommentsLayer, { anchorPoint } from "./comments-layer";
 import CommentsPanel, { type PanelTab } from "./comments-panel";
 import ExportMenu from "./export-menu";
@@ -47,7 +64,7 @@ import Info from "./info";
 import { LayerPreview } from "./layers/layer-preview";
 import { CursorsPresence, Participants } from "./presence";
 import { SelectionBox } from "./selection-box";
-import PropertiesPanel, { type PropertyPatch } from "./properties-panel";
+import PropertiesPanel, { type Arrange, type PropertyPatch } from "./properties-panel";
 import Toolbar from "./toolbar";
 
 const CURSOR_THROTTLE_MS = 32;
@@ -87,6 +104,8 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     }
   });
   const lastStyleEdit = useRef<{ key: string; at: number } | null>(null);
+  const lastPointer = useRef<Point | null>(null); // paste goes where the pointer is
+  const clipboard = useRef<ClipboardData | null>(null); // fallback when the system clipboard is unavailable
   const [pencilDraft, setPencilDraft] = useState<number[][] | null>(null);
   const lastCursorSent = useRef(0);
 
@@ -104,6 +123,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   const selectionSet = useMemo(() => new Set(selection), [selection]);
   const selectionBounds = useMemo(() => computeSelectionBounds(selection, layers), [selection, layers]);
   const singleBox = selection.length === 1 && isBox(layers.get(selection[0]));
+  const rotationOfSelected = singleBox ? ((layers.get(selection[0]) as { rotation?: number }).rotation ?? 0) : 0;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -162,10 +182,124 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   );
 
   const removeSelection = useCallback(() => {
+    const unlocked = selection.filter((id) => !layers.get(id)?.locked);
+    if (readOnly || unlocked.length === 0) return;
+    discrete(() => deleteLayers(doc, unlocked));
+    setSelected(selection.filter((id) => layers.get(id)?.locked));
+  }, [discrete, doc, layers, readOnly, selection]);
+
+  // ==== arrangement (ADR-024) ================================================
+  /** Undo steps: repeats of one action within 1 s (nudging, dragging a slider) merge. */
+  const mergeableEdit = useCallback(
+    (key: string) => {
+      const now = performance.now();
+      const last = lastStyleEdit.current;
+      if (!last || last.key !== key || now - last.at > 1000) undoManager.stopCapturing();
+      lastStyleEdit.current = { key, at: now };
+    },
+    [undoManager],
+  );
+
+  const movable = useCallback(
+    (ids: string[]) => expandSelection(ids, layerIds, layers).filter((id) => !layers.get(id)?.locked),
+    [layerIds, layers],
+  );
+
+  const nudge = useCallback(
+    (dx: number, dy: number) => {
+      const ids = movable(selection);
+      if (readOnly || ids.length === 0) return;
+      mergeableEdit("nudge");
+      translateLayers(doc, ids, dx, dy);
+    },
+    [doc, mergeableEdit, movable, readOnly, selection],
+  );
+
+  /** Paste a payload centred on the pointer (or offset from the original), selecting the copies. */
+  const pastePayload = useCallback(
+    async (data: ClipboardData, at: "pointer" | "offset") => {
+      if (readOnly || data.layers.length === 0) return;
+      const b = payloadBounds(data);
+      let dx = 24;
+      let dy = 24;
+      if (b && at === "pointer" && lastPointer.current) {
+        dx = lastPointer.current.x - (b.x + b.width / 2);
+        dy = lastPointer.current.y - (b.y + b.height / 2);
+      }
+      // Images from another board need copies on this one, or other viewers couldn't load them.
+      let assets: Record<string, string> = {};
+      const imageIds = data.layers.flatMap(([, l]) => (l.type === LayerType.Image ? [l.asset_id] : []));
+      if (data.board_id !== board.id && imageIds.length) {
+        const copied = await copyAssets(board.id, [...new Set(imageIds)].slice(0, 100));
+        if (copied.error !== null) toast.error(copied.error);
+        else assets = copied.data.assets;
+        const missing = imageIds.filter((id) => !assets[id]).length;
+        if (missing) toast.info(`${missing} ${missing === 1 ? "image" : "images"} couldn't be copied (no access to the source board).`);
+      }
+      let created: string[] = [];
+      discrete(() => (created = pasteLayers(doc, data, dx, dy, assets)));
+      if (created.length === 0) toast.error("The board is full (5,000 layers).");
+      else setSelected(created);
+    },
+    [board.id, discrete, doc, readOnly],
+  );
+
+  const duplicateSelection = useCallback(() => {
     if (readOnly || selection.length === 0) return;
-    discrete(() => deleteLayers(doc, selection));
-    setSelected([]);
-  }, [discrete, doc, readOnly, selection]);
+    void pastePayload(copyPayload(board.id, selection, layerIds, layers), "offset");
+  }, [board.id, layerIds, layers, pastePayload, readOnly, selection]);
+
+  const toggleLock = useCallback(() => {
+    if (readOnly || selection.length === 0) return;
+    const allLocked = selection.every((id) => layers.get(id)?.locked);
+    discrete(() => setLocked(doc, selection, !allLocked));
+  }, [discrete, doc, layers, readOnly, selection]);
+
+  const group = useCallback(() => {
+    const ids = expandSelection(selection, layerIds, layers).filter((id) => !layers.get(id)?.locked);
+    if (readOnly || ids.length < 2) return;
+    discrete(() => groupLayers(doc, ids));
+  }, [discrete, doc, layerIds, layers, readOnly, selection]);
+
+  const ungroup = useCallback(() => {
+    if (readOnly) return;
+    discrete(() => ungroupLayers(doc, expandSelection(selection, layerIds, layers)));
+  }, [discrete, doc, layerIds, layers, readOnly, selection]);
+
+  // System clipboard: copy/cut/paste events (no permission prompts; works across tabs/boards).
+  useEffect(() => {
+    const editingText = (e: Event) =>
+      !!(e.target as HTMLElement | null)?.closest?.("input, textarea, [contenteditable='true']");
+    const onCopy = (e: ClipboardEvent, cut: boolean) => {
+      if (editingText(e) || selection.length === 0) return;
+      const data = copyPayload(board.id, selection, layerIds, layers);
+      clipboard.current = data;
+      e.clipboardData?.setData(CLIPBOARD_MIME, JSON.stringify(data));
+      // Plain text for other apps: the words on the copied layers.
+      const words = data.layers.flatMap(([, l]) => (l.type === LayerType.Text || l.type === LayerType.Note ? [l.value] : isShaped(l) && l.text ? [l.text] : []));
+      e.clipboardData?.setData("text/plain", words.join("\n"));
+      e.preventDefault();
+      if (cut) removeSelection();
+    };
+    const copy = (e: ClipboardEvent) => onCopy(e, false);
+    const cut = (e: ClipboardEvent) => !readOnly && onCopy(e, true);
+    const paste = (e: ClipboardEvent) => {
+      if (editingText(e) || readOnly) return;
+      const types = e.clipboardData?.types ?? [];
+      const data = parseClipboard(e.clipboardData?.getData(CLIPBOARD_MIME)) ?? (types.length === 0 ? clipboard.current : null);
+      if (!data) return; // text/images from elsewhere: bulk paste-to-notes comes in M6
+      e.preventDefault();
+      void pastePayload(data, "pointer");
+    };
+    document.addEventListener("copy", copy);
+    document.addEventListener("cut", cut);
+    document.addEventListener("paste", paste);
+    return () => {
+      document.removeEventListener("copy", copy);
+      document.removeEventListener("cut", cut);
+      document.removeEventListener("paste", paste);
+    };
+  }, [board.id, layerIds, layers, pastePayload, readOnly, removeSelection, selection]);
 
   const undo = useCallback(() => undoManager.undo(), [undoManager]);
   const redo = useCallback(() => undoManager.redo(), [undoManager]);
@@ -175,6 +309,35 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       const target = e.target as HTMLElement;
       if (target.closest("input, textarea, [contenteditable='true'], [role='dialog']")) return;
       const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      const arrows: Record<string, [number, number]> = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+      if (arrows[key] && selection.length) {
+        e.preventDefault(); // don't scroll the page
+        const step = e.shiftKey ? 10 : 1;
+        nudge(arrows[key][0] * step, arrows[key][1] * step);
+        return;
+      }
+      if (mod && key === "a") {
+        e.preventDefault();
+        setSelected(layerIds.filter((id) => !layers.get(id)?.locked));
+        return;
+      }
+      if (mod && key === "d") {
+        e.preventDefault(); // the browser's "bookmark page"
+        duplicateSelection();
+        return;
+      }
+      if (mod && key === "g") {
+        e.preventDefault();
+        if (e.shiftKey) ungroup();
+        else group();
+        return;
+      }
+      if (mod && e.shiftKey && key === "l") {
+        e.preventDefault();
+        toggleLock();
+        return;
+      }
       if (e.key === "Delete" || e.key === "Backspace") removeSelection();
       else if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
         e.preventDefault();
@@ -192,7 +355,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [removeSelection, undo, redo, readOnly]);
+  }, [removeSelection, undo, redo, readOnly, selection, nudge, layerIds, layers, duplicateSelection, ungroup, group, toggleLock]);
 
   // ==== pointer state machine ===============================================
   const onBackgroundPointerDown = (e: React.PointerEvent) => {
@@ -250,18 +413,15 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         if (!readOnly && isBox(layers.get(id))) setCanvasState({ mode: CanvasMode.Connecting, fromId: id, current: point });
         return;
       }
-      const next = selection.includes(id) ? selection : e.shiftKey ? [...selection, id] : [id];
+      const clicked = withGroup(id, layerIds, layers); // a group is picked as a whole
+      const next = selection.includes(id) ? selection : e.shiftKey ? [...new Set([...selection, ...clicked])] : clicked;
       setSelected(next);
       if (readOnly) return;
-      // Frames carry the layers fully inside them (decided once, at drag start).
-      const moving = new Set(next);
-      for (const sid of next) {
-        const l = layers.get(sid);
-        if (l?.type === LayerType.Frame) frameContents(l, sid, layerIds, layers).forEach((c) => moving.add(c));
-      }
-      setCanvasState({ mode: CanvasMode.Translating, current: point, ids: [...moving] });
+      // Frames carry the layers fully inside them, groups move together; locked layers stay put.
+      const moving = movable(next);
+      if (moving.length) setCanvasState({ mode: CanvasMode.Translating, current: point, ids: moving });
     },
-    [camera, canvasState.mode, editingId, layerIds, layers, readOnly, selection, undoManager],
+    [camera, canvasState.mode, editingId, layerIds, layers, movable, readOnly, selection, undoManager],
   );
 
   const onResizeStart = useCallback(
@@ -269,19 +429,29 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       if (readOnly) return;
       undoManager.stopCapturing();
       const layer = layers.get(selection[0]);
-      if (!isBox(layer)) return;
+      if (!isBox(layer) || layer.locked) return;
       setCanvasState({
         mode: CanvasMode.Resizing,
         initialBounds,
         corner,
         initialPoints: layer?.type === LayerType.Path ? layer.points : undefined,
+        rotation: layer.rotation,
       });
     },
     [layers, readOnly, selection, undoManager],
   );
 
+  const onRotateStart = useCallback(() => {
+    const id = selection[0];
+    const layer = layers.get(id);
+    if (readOnly || !canRotate(layer) || layer.locked) return;
+    undoManager.stopCapturing();
+    setCanvasState({ mode: CanvasMode.Rotating, id, center: centerOf(layer) });
+  }, [layers, readOnly, selection, undoManager]);
+
   const onPointerMove = (e: React.PointerEvent) => {
     const point = pointerToCanvas(e, camera);
+    lastPointer.current = point;
     sendCursor(point);
     switch (canvasState.mode) {
       case CanvasMode.Pressing:
@@ -298,7 +468,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         setCanvasState({ ...canvasState, current: point });
         break;
       case CanvasMode.Resizing: {
-        const next = resizeBounds(canvasState.initialBounds, canvasState.corner, point);
+        const next = resizeRotated(canvasState.initialBounds, canvasState.rotation ?? 0, canvasState.corner, point);
         const { initialBounds: init, initialPoints } = canvasState;
         const points = initialPoints?.map(([x, y, p]) => [
           init.width ? (x * next.width) / init.width : x,
@@ -306,6 +476,14 @@ export default function Canvas({ board }: { board: BoardDetail }) {
           p,
         ]);
         updateLayer(doc, selection[0], points ? { ...next, points } : next);
+        break;
+      }
+      case CanvasMode.Rotating: {
+        // The handle sits above the centre, so "straight up" is 0°. Shift snaps to 15°.
+        const { center } = canvasState;
+        let deg = (Math.atan2(point.y - center.y, point.x - center.x) * 180) / Math.PI + 90;
+        if (e.shiftKey) deg = Math.round(deg / 15) * 15;
+        rotateLayers(doc, [canvasState.id], layers, deg);
         break;
       }
       case CanvasMode.Pencil:
@@ -341,7 +519,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     (id: string) => {
       const layer = layers.get(id);
       const editable = layer?.type === LayerType.Text || layer?.type === LayerType.Note || layer?.type === LayerType.Frame || isShaped(layer);
-      if (readOnly || !editable) return;
+      if (readOnly || !editable || layer?.locked) return;
       undoManager.stopCapturing(); // the editing session becomes one undo step
       setSelected([id]);
       setEditingId(id);
@@ -409,6 +587,30 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     },
     [canvasState.mode, doc, layers, selectedLayers.length, selection, undoManager],
   );
+
+  const arrangeActions = useMemo((): Arrange => {
+    const unitCount = new Set(selectedLayers.filter((l) => isBox(l) && !l.locked).map((l, i) => l.group_id ?? `solo-${i}`)).size;
+    const single = selectedLayers.length === 1 && canRotate(selectedLayers[0]) ? selectedLayers[0] : null;
+    return {
+      onFront: () => discrete(() => reorderLayers(doc, selection, "front")),
+      onBack: () => discrete(() => reorderLayers(doc, selection, "back")),
+      onDelete: removeSelection,
+      locked: selectedLayers.length > 0 && selectedLayers.every((l) => l.locked),
+      onLock: (lock) => discrete(() => setLocked(doc, selection, lock)),
+      grouped: selectedLayers.some((l) => l.group_id),
+      onGroup: selectedLayers.length > 1 ? group : undefined,
+      onUngroup: ungroup,
+      onAlign: unitCount >= 2 ? (how) => discrete(() => alignLayers(doc, selection, layers, how)) : undefined,
+      onDistribute: unitCount >= 3 ? (axis) => discrete(() => distributeLayers(doc, selection, layers, axis)) : undefined,
+      rotation: single && isBox(single) ? (single.rotation ?? 0) : undefined,
+      onRotate: single
+        ? (deg, relative) => {
+            mergeableEdit("rotate");
+            rotateLayers(doc, selection, layers, deg, relative);
+          }
+        : undefined,
+    };
+  }, [discrete, doc, group, layers, mergeableEdit, removeSelection, selectedLayers, selection, ungroup]);
 
   const setCollapsed = useCallback((collapsed: boolean) => {
     setPropsCollapsed(collapsed);
@@ -511,11 +713,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
           onChange={onPropertyChange}
           arrange={
             selectedLayers.length
-              ? {
-                  onFront: () => discrete(() => reorderLayers(doc, selection, "front")),
-                  onBack: () => discrete(() => reorderLayers(doc, selection, "back")),
-                  onDelete: removeSelection,
-                }
+              ? arrangeActions
               : undefined
           }
           collapsed={propsCollapsed}
@@ -552,10 +750,13 @@ export default function Canvas({ board }: { board: BoardDetail }) {
           ))}
           {selectionBounds && (
             <SelectionBox
-              bounds={selectionBounds}
+              bounds={singleBox ? (layers.get(selection[0]) as XYWH) : selectionBounds}
+              rotation={singleBox ? rotationOfSelected : 0}
               zoom={camera.zoom}
               showHandles={singleBox && !readOnly}
+              locked={selection.every((id) => layers.get(id)?.locked)}
               onResizeStart={onResizeStart}
+              onRotateStart={singleBox && !readOnly && canRotate(layers.get(selection[0])) ? onRotateStart : undefined}
             />
           )}
           {canvasState.mode === CanvasMode.SelectionNet && (

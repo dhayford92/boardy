@@ -6,6 +6,20 @@
  * Sections appear only when they apply to something in the list.
  */
 import {
+  AlignCenterHorizontalIcon,
+  AlignCenterVerticalIcon,
+  AlignEndHorizontalIcon,
+  AlignEndVerticalIcon,
+  AlignHorizontalDistributeCenterIcon,
+  AlignStartHorizontalIcon,
+  AlignStartVerticalIcon,
+  AlignVerticalDistributeCenterIcon,
+  GroupIcon,
+  LockIcon,
+  LockOpenIcon,
+  RotateCcwIcon,
+  RotateCwIcon,
+  UngroupIcon,
   AlignCenterIcon,
   AlignLeftIcon,
   AlignRightIcon,
@@ -21,6 +35,7 @@ import { Button } from "@/components/ui/button";
 import { PALETTE } from "@/lib/board/geometry";
 import { DEFAULT_RADIUS, DEFAULT_STROKE_WIDTH, fontSizeOf } from "@/lib/board/shapes";
 import type { StylePatch } from "@/lib/board/mutations";
+import type { Alignment } from "@/lib/board/arrange";
 import { cn } from "@/lib/utils";
 import { LayerType, hasText, isShaped, type Layer, type StrokeDash, type TextAlign } from "@/types/canvas";
 
@@ -36,11 +51,27 @@ const DASHES: { value: StrokeDash; label: string; dash?: string }[] = [
   { value: "dotted", label: "Dotted", dash: "1.5 3" },
 ];
 
+/** Selection-only actions (ADR-024). Optional parts appear only when they apply. */
+export interface Arrange {
+  onFront: () => void;
+  onBack: () => void;
+  onDelete: () => void;
+  locked: boolean; // every selected layer is locked
+  onLock: (locked: boolean) => void;
+  grouped: boolean; // the selection is (part of) a group
+  onGroup?: () => void; // 2+ layers
+  onUngroup?: () => void;
+  onAlign?: (how: Alignment) => void; // 2+ movable units
+  onDistribute?: (axis: "h" | "v") => void; // 3+ movable units
+  rotation?: number; // a single rotatable layer
+  onRotate?: (degrees: number, relative: boolean) => void;
+}
+
 interface PropertiesPanelProps {
   title: string; // "Rectangle", "3 items", "Pen tool", ...
   items: Layer[]; // what's being edited (never empty when shown)
   onChange: (patch: PropertyPatch) => void;
-  arrange?: { onFront: () => void; onBack: () => void; onDelete: () => void }; // selections only
+  arrange?: Arrange; // selections only
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
   right: number; // px from the right edge (the comments panel may sit there)
@@ -93,7 +124,12 @@ export default function PropertiesPanel({ title, items, onChange, arrange, colla
         </Button>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto p-3 text-sm">
-        {hasFill && (
+        {arrange?.locked && (
+          <p className="text-muted-foreground rounded-md bg-neutral-100 p-2 text-xs dark:bg-neutral-800">
+            Locked. Unlock to move, resize, edit or restyle.
+          </p>
+        )}
+        {!arrange?.locked && hasFill && (
           <Section label={fillLabel}>
             <Swatches value={fill} onPick={(c) => c && onChange({ fill: c })} />
             {s0 && (
@@ -117,7 +153,7 @@ export default function PropertiesPanel({ title, items, onChange, arrange, colla
           </Section>
         )}
 
-        {s0 && (
+        {!arrange?.locked && s0 && (
           <Section label="Border">
             <Swatches value={s0.stroke ?? null} allowNone onPick={(c) => onChange({ stroke: c ?? undefined })} />
             {s0.stroke && (
@@ -151,7 +187,7 @@ export default function PropertiesPanel({ title, items, onChange, arrange, colla
           </Section>
         )}
 
-        {rect && rect.type === LayerType.Rectangle && (
+        {!arrange?.locked && rect && rect.type === LayerType.Rectangle && (
           <Section label="Corners">
             <Row label="Radius">
               <input
@@ -171,7 +207,7 @@ export default function PropertiesPanel({ title, items, onChange, arrange, colla
           </Section>
         )}
 
-        {t0 && (
+        {!arrange?.locked && t0 && (
           <Section label="Text">
             <Row label="Size">
               <select
@@ -220,7 +256,7 @@ export default function PropertiesPanel({ title, items, onChange, arrange, colla
           </Section>
         )}
 
-        {path && path.type === LayerType.Path && (
+        {!arrange?.locked && path && path.type === LayerType.Path && (
           <Section label="Pen">
             <Row label="Thickness">
               <Segmented
@@ -233,21 +269,7 @@ export default function PropertiesPanel({ title, items, onChange, arrange, colla
           </Section>
         )}
 
-        {arrange && (
-          <Section label="Arrange">
-            <div className="flex gap-1">
-              <Button variant="outline" size="sm" className="flex-1" onClick={arrange.onFront}>
-                <BringToFrontIcon /> Front
-              </Button>
-              <Button variant="outline" size="sm" className="flex-1" onClick={arrange.onBack}>
-                <SendToBackIcon /> Back
-              </Button>
-              <Button variant="outline" size="icon" className="size-8" aria-label="Delete selection" title="Delete" onClick={arrange.onDelete}>
-                <Trash2Icon />
-              </Button>
-            </div>
-          </Section>
-        )}
+        {arrange && <ArrangeSection a={arrange} />}
       </div>
     </aside>
   );
@@ -378,5 +400,96 @@ function Toggle({ label, active, onClick, children }: { label: string; active: b
     >
       {children}
     </Button>
+  );
+}
+
+function ArrangeSection({ a }: { a: Arrange }) {
+  return (
+    <Section label="Arrange">
+      {!a.locked && (
+        <div className="flex gap-1">
+          <Button variant="outline" size="sm" className="flex-1" onClick={a.onFront} title="Bring to front">
+            <BringToFrontIcon /> Front
+          </Button>
+          <Button variant="outline" size="sm" className="flex-1" onClick={a.onBack} title="Send to back">
+            <SendToBackIcon /> Back
+          </Button>
+          <Button variant="outline" size="icon" className="size-8" aria-label="Delete selection" title="Delete (Del)" onClick={a.onDelete}>
+            <Trash2Icon />
+          </Button>
+        </div>
+      )}
+      <div className="flex gap-1">
+        <Button variant="outline" size="sm" className="flex-1" onClick={() => a.onLock(!a.locked)} title="Lock / unlock (Ctrl+Shift+L)">
+          {a.locked ? <LockOpenIcon /> : <LockIcon />} {a.locked ? "Unlock" : "Lock"}
+        </Button>
+        {!a.locked && a.grouped && a.onUngroup && (
+          <Button variant="outline" size="sm" className="flex-1" onClick={a.onUngroup} title="Ungroup (Ctrl+Shift+G)">
+            <UngroupIcon /> Ungroup
+          </Button>
+        )}
+        {!a.locked && !a.grouped && a.onGroup && (
+          <Button variant="outline" size="sm" className="flex-1" onClick={a.onGroup} title="Group (Ctrl+G)">
+            <GroupIcon /> Group
+          </Button>
+        )}
+      </div>
+      {!a.locked && a.onAlign && (
+        <Row label="Align" stacked>
+          <div className="flex gap-0.5">
+            {(
+              [
+                ["left", AlignStartVerticalIcon, "Align left edges"],
+                ["hcenter", AlignCenterVerticalIcon, "Align centres horizontally"],
+                ["right", AlignEndVerticalIcon, "Align right edges"],
+                ["top", AlignStartHorizontalIcon, "Align top edges"],
+                ["vmiddle", AlignCenterHorizontalIcon, "Align middles vertically"],
+                ["bottom", AlignEndHorizontalIcon, "Align bottom edges"],
+              ] as const
+            ).map(([how, Icon, label]) => (
+              <Button key={how} variant="ghost" size="icon" className="size-8" aria-label={label} title={label} onClick={() => a.onAlign!(how)}>
+                <Icon />
+              </Button>
+            ))}
+          </div>
+        </Row>
+      )}
+      {!a.locked && a.onDistribute && (
+        <Row label="Distribute" stacked>
+          <div className="flex gap-1">
+            <Button variant="outline" size="sm" className="flex-1" onClick={() => a.onDistribute!("h")} title="Equal horizontal gaps">
+              <AlignHorizontalDistributeCenterIcon /> Across
+            </Button>
+            <Button variant="outline" size="sm" className="flex-1" onClick={() => a.onDistribute!("v")} title="Equal vertical gaps">
+              <AlignVerticalDistributeCenterIcon /> Down
+            </Button>
+          </div>
+        </Row>
+      )}
+      {!a.locked && a.onRotate && a.rotation !== undefined && (
+        <Row label="Rotation">
+          <input
+            type="number"
+            aria-label="Rotation in degrees"
+            min={0}
+            max={359}
+            step={1}
+            value={Math.round(a.rotation)}
+            onChange={(e) => {
+              const v = Number(e.target.value);
+              if (Number.isFinite(v)) a.onRotate!(v, false);
+            }}
+            className="bg-background h-8 w-16 rounded-md border px-2 text-sm tabular-nums"
+          />
+          <span className="text-muted-foreground text-xs">°</span>
+          <Button variant="ghost" size="icon" className="size-8" aria-label="Rotate 90° left" title="Rotate 90° left" onClick={() => a.onRotate!(-90, true)}>
+            <RotateCcwIcon />
+          </Button>
+          <Button variant="ghost" size="icon" className="size-8" aria-label="Rotate 90° right" title="Rotate 90° right" onClick={() => a.onRotate!(90, true)}>
+            <RotateCwIcon />
+          </Button>
+        </Row>
+      )}
+    </Section>
   );
 }
