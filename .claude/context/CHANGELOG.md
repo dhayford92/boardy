@@ -16,8 +16,8 @@
   `useThumbnailSync` hook (editors only, after local edits: at most once a minute, on tab
   hide, and on leaving the board). The board card shows the preview, with the placeholder as
   fallback. `layerFontSize` moved to `geometry.ts` (shared by the canvas and thumbnails).
-- Tests: `tests/test_thumbnails.py` (5 tests). **Not run yet:** Docker was down. Ruff, tsc and
-  eslint are clean.
+- Tests: `tests/test_thumbnails.py` (5 tests); full suite 69 passed, about 40 s. Ruff, tsc and
+  eslint are clean. Not yet checked in a browser.
 - Recorded what M3 had already shipped (2026-11-30, commits 17225f6 to 5f2be59), which these docs
   were missing: migration `3_…_m3_sharing_assets` (`board_members`, `board_share_links`,
   `assets`); sharing endpoints (members, share links, preview/join, shared-with-me) with the

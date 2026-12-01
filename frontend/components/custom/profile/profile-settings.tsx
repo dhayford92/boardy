@@ -18,13 +18,28 @@ import {
   type ChangePasswordFormInput,
   type ProfileInput,
 } from "@/lib/schemas/auth";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+
 
 export default function ProfileSettings({ user }: { user: User }) {
   return (
     <div className="flex max-w-xl flex-col gap-10">
-      <ProfileForm user={user} />
-      <PasswordForm hasPassword={user.has_password} />
-      <DeleteAccount />
+      <Tabs defaultValue="profile" className="flex w-full items-center gap-2 rounded-lg border bg-background p-1">
+        <TabsList>
+          <TabsTrigger value="profile">Profile</TabsTrigger>
+          <TabsTrigger value="password">Password</TabsTrigger>
+          <TabsTrigger value="delete">Delete account</TabsTrigger>
+        </TabsList>
+        <TabsContent value="profile" className="w-full">
+          <ProfileForm user={user} />
+        </TabsContent>
+        <TabsContent value="password" className="w-full">
+          <PasswordForm hasPassword={user.has_password} />
+        </TabsContent>
+        <TabsContent value="delete" className="w-full">
+          <DeleteAccount />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

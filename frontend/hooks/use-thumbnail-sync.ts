@@ -8,13 +8,16 @@
  * once per interval, when the tab is hidden, and when the board view unmounts.
  */
 import { useEffect } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type * as Y from "yjs";
 import type { BoardStore } from "@/lib/board/store";
 import { publishThumbnail } from "@/lib/board/thumbnail";
+import { queryKeys } from "@/lib/constants/query-keys";
 
 const INTERVAL_MS = 60_000;
 
 export function useThumbnailSync(boardId: string, doc: Y.Doc, store: BoardStore, enabled: boolean): void {
+  const queryClient = useQueryClient();
   useEffect(() => {
     if (!enabled) return;
     let dirty = false;
@@ -28,6 +31,13 @@ export function useThumbnailSync(boardId: string, doc: Y.Doc, store: BoardStore,
       dirty = false;
       running = true;
       publishThumbnail(boardId, store.order, store.layers)
+        .then((published) => {
+          // The dashboard usually fetched its list before this (unmount) upload finished.
+          if (published) {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.boards.list() });
+            void queryClient.invalidateQueries({ queryKey: queryKeys.boards.shared() });
+          }
+        })
         .catch((err: unknown) => {
           dirty = true; // try again on the next tick
           console.warn("[boardy] thumbnail upload failed", err);
@@ -49,5 +59,5 @@ export function useThumbnailSync(boardId: string, doc: Y.Doc, store: BoardStore,
       doc.off("afterTransaction", onTransaction);
       flush(); // leaving the board: the promise outlives the component
     };
-  }, [boardId, doc, store, enabled]);
+  }, [boardId, doc, store, enabled, queryClient]);
 }
