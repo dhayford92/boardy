@@ -3,7 +3,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CopyIcon, Link2Icon, PencilIcon, TrashIcon } from "lucide-react";
+import { CopyIcon, LayoutTemplateIcon, Link2Icon, PencilIcon, TrashIcon } from "lucide-react";
+import SaveTemplateDialog from "@/components/custom/templates/save-template-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DropdownMenu,
@@ -32,6 +33,7 @@ export default function BoardActions({ children, board, canManage, canDuplicate 
   const queryClient = useQueryClient();
   const openRename = useRenameBoard();
   const [confirming, setConfirming] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
 
   const remove = useMutation({
     mutationFn: () => deleteBoard(board.id),
@@ -88,6 +90,12 @@ export default function BoardActions({ children, board, canManage, canDuplicate 
               <CopyIcon /> Duplicate
             </DropdownMenuItem>
           )}
+          {canDuplicate && canRename && (
+            // Editors who are workspace members (the API enforces the same rule).
+            <DropdownMenuItem onSelect={() => setSavingTemplate(true)}>
+              <LayoutTemplateIcon /> Save as template
+            </DropdownMenuItem>
+          )}
           {canManage && (
             <>
               <DropdownMenuSeparator />
@@ -98,6 +106,7 @@ export default function BoardActions({ children, board, canManage, canDuplicate 
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {savingTemplate && <SaveTemplateDialog board={board} onClose={() => setSavingTemplate(false)} />}
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}

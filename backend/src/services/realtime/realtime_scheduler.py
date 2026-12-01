@@ -69,6 +69,9 @@ class RealtimeScheduler:
             for board_id in board_ids:
                 await storage_service.delete_prefix(f"{board_id}/")
             boards = await BoardModel.filter(id__in=board_ids).delete() if board_ids else 0
+            # Template previews live under templates/{workspace_id}/ (ADR-019).
+            for workspace_id in await WorkspaceModel.filter(deleted_at__lt=cutoff).values_list("id", flat=True):
+                await storage_service.delete_prefix(f"templates/{workspace_id}/")
             workspaces = await WorkspaceModel.filter(deleted_at__lt=cutoff).delete()
             if boards or workspaces:
                 logger.info("Purged %d boards and %d workspaces", boards, workspaces)

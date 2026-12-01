@@ -31,6 +31,10 @@ export const queryKeys = {
     shareLinks: (id: string) => [...queryKeys.boards.all, "share-links", id] as const,
     sharePreview: (token: string) => [...queryKeys.boards.all, "share-preview", token] as const,
   },
+  templates: {
+    all: ["templates"] as const,
+    list: (workspaceId: string) => [...queryKeys.templates.all, "list", workspaceId] as const,
+  },
   comments: {
     all: ["comments"] as const,
     board: (boardId: string) => [...queryKeys.comments.all, boardId] as const,

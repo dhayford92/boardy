@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 from src.apps.core.models.core_enum import BoardRole, BoardVisibility
 from src.schemas.shared.base import BaseSchema, PaginatedResponse
@@ -20,6 +20,8 @@ class CreateBoardSchema(BaseModel):
     workspace_id: UUID
     title: BoardTitle = "Untitled"
     visibility: BoardVisibility = BoardVisibility.WORKSPACE
+    # "system:<slug>" (built-in) or a workspace template's UUID (ADR-019)
+    template_id: str | None = Field(default=None, max_length=64)
 
 
 class UpdateBoardSchema(BaseModel):

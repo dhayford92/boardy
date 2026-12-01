@@ -156,3 +156,32 @@ export interface CommentThread {
 }
 
 export type ThreadStatus = "open" | "resolved" | "all";
+
+// ── Templates (ADR-019) ─────────────────────────────────────────────────────
+
+/** Built-in template: its layers come along so the picker can draw a preview. */
+export interface SystemTemplate {
+  id: string; // "system:<slug>"
+  title: string;
+  description: string;
+  layers: (Record<string, unknown> & { id: string })[];
+}
+
+export interface WorkspaceTemplate {
+  id: string;
+  title: string;
+  created_by: { id: string; full_name: string };
+  created_at: string;
+  layer_count: number;
+  thumbnail_url: string | null;
+  can_delete: boolean;
+}
+
+export interface TemplateList {
+  system: SystemTemplate[];
+  workspace: WorkspaceTemplate[];
+}
+
+export interface SavedTemplate extends WorkspaceTemplate {
+  images_removed: number;
+}

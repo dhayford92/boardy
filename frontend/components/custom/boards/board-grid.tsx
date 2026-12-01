@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/states";
 import BoardCard, { BoardCardSkeleton } from "@/components/custom/boards/board-card";
 import NewBoardTile, { useCreateBoard } from "@/components/custom/boards/new-board-tile";
+import TemplateStrip from "@/components/custom/templates/template-strip";
 import { hasRole, useProfile } from "@/hooks/use-workspaces";
 import { listBoards } from "@/lib/actions/boards";
 import { unwrap } from "@/lib/actions/types";
@@ -46,21 +47,27 @@ export default function BoardGrid({ workspace }: { workspace: Workspace }) {
   }
 
   const items = boards.data?.data ?? [];
+  // Templates only on the plain "Team boards" view, not on search results or favourites.
+  const strip = !search && !favorites ? <TemplateStrip workspaceId={workspace.id} /> : null;
   if (items.length === 0) {
     if (search) return <Empty image="/empty-search.svg" title="No results found" text="Try searching for something else." />;
     if (favorites) return <Empty image="/empty-fav.svg" title="No favourite boards" text="Star a board to find it here." />;
     return (
-      <Empty image="/empty-note.svg" title="Create your first board" text={`Start a board for ${workspace.name}.`}>
-        <Button size="lg" className="mt-6" disabled={create.isPending} onClick={() => create.mutate()}>
-          {create.isPending ? "Creating..." : "Create board"}
-        </Button>
-      </Empty>
+      <>
+        {strip}
+        <Empty image="/empty-note.svg" title="Create your first board" text={`Start a board for ${workspace.name}.`}>
+          <Button size="lg" className="mt-6" disabled={create.isPending} onClick={() => create.mutate()}>
+            {create.isPending ? "Creating..." : "Create board"}
+          </Button>
+        </Empty>
+      </>
     );
   }
 
   const isAdmin = hasRole(workspace.role, "admin");
   return (
     <section>
+      {strip}
       <h2 className="text-2xl">{heading}</h2>
       <div className={GRID}>
         <NewBoardTile workspaceId={workspace.id} />

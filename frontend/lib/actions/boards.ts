@@ -35,7 +35,7 @@ export async function getBoard(id: string) {
   return run(() => apiFetch<BoardDetail>({ url: API_URLS.CORE.BOARDS.DETAIL(id), autoAuth: true }));
 }
 
-export async function createBoard(input: { workspace_id: string; title?: string }) {
+export async function createBoard(input: { workspace_id: string; title?: string; template_id?: string }) {
   return run(() => apiFetch<BoardDetail>({ method: "POST", url: API_URLS.CORE.BOARDS.LIST, data: input, autoAuth: true }));
 }
 

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query, Request, status
 from configs.rate_limiting import RateLimitConfig, limiter
 from src.apps.core.controllers.board_controller import BoardController
 from src.apps.core.controllers.sharing_controller import SharingController
+from src.apps.core.controllers.template_controller import TemplateController
 from src.apps.core.controllers.thumbnail_controller import ThumbnailController
 from src.libs.auth import CurrentVerifiedUser
 from src.schemas.core.board_schemas import (
@@ -20,10 +21,16 @@ from src.schemas.core.board_schemas import (
     ThumbnailUploadSchema,
     UpdateBoardSchema,
 )
+from src.schemas.core.template_schemas import (
+    SaveAsTemplateSchema,
+    SavedTemplateSchema,
+    TemplateListSchema,
+)
 from src.schemas.shared.base import PaginationParams
 from src.schemas.shared.responses import SuccessResponse
 
 router = APIRouter(prefix="/client/boards", tags=["Boards"])
+template_router = APIRouter(prefix="/client/templates", tags=["Templates"])
 
 
 @router.get("", response_model=BoardListSchema)
@@ -98,3 +105,26 @@ async def complete_thumbnail_upload(auth: CurrentVerifiedUser, board_id: UUID,
                                     body: CompleteThumbnailSchema):
     """Verify the uploaded PNG and make it the board's preview (editor)."""
     return await ThumbnailController.complete(auth, board_id, body)
+
+
+# ==== templates (ADR-019) =====================================================
+
+@router.post("/{board_id}/save-as-template", response_model=SavedTemplateSchema,
+             status_code=status.HTTP_201_CREATED)
+@limiter.limit(RateLimitConfig.CREATE_RESOURCE)
+async def save_as_template(request: Request, auth: CurrentVerifiedUser, board_id: UUID,
+                           body: SaveAsTemplateSchema):
+    """Copy the board into a workspace template (editor + workspace member). Images are left out."""
+    return await TemplateController.save_as_template(auth, board_id, body, request)
+
+
+@template_router.get("", response_model=TemplateListSchema)
+async def list_templates(auth: CurrentVerifiedUser, workspace_id: UUID):
+    """Built-in templates + this workspace's templates (member)."""
+    return await TemplateController.list_templates(auth, workspace_id)
+
+
+@template_router.delete("/{template_id}", response_model=SuccessResponse)
+async def delete_template(request: Request, auth: CurrentVerifiedUser, template_id: UUID):
+    """Delete a workspace template (its creator or a workspace admin)."""
+    return await TemplateController.delete_template(auth, template_id, request)

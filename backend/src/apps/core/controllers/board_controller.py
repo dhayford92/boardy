@@ -10,7 +10,9 @@ from fastapi import HTTPException, Request, status
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
+from src.apps.core.controllers.template_controller import TemplateController
 from src.apps.core.controllers.thumbnail_controller import ThumbnailController, thumbnail_url
+from src.apps.core.models.board_document_model import BoardDocumentModel
 from src.apps.core.models.board_favorite_model import BoardFavoriteModel
 from src.apps.core.models.board_model import BoardModel
 from src.apps.core.models.core_enum import BoardRole, BoardVisibility, WorkspaceRole
@@ -99,16 +101,24 @@ class BoardController:
     @staticmethod
     async def create_board(auth, body: CreateBoardSchema, request: Request) -> BoardDetailSchema:
         await WorkspaceAccessService.require_member(body.workspace_id, auth.user_id)
+        state, template = (await TemplateController.resolve(body.template_id, body.workspace_id)
+                           if body.template_id else (None, None))
         async with in_transaction():
             board = await BoardModel.create(
                 workspace_id=body.workspace_id,
-                created_by_id=auth.user_id, 
+                created_by_id=auth.user_id,
                 title=body.title,
                 visibility=body.visibility
             )
+            if state:
+                await BoardDocumentModel.create(board=board, snapshot=state, snapshot_version=1,
+                                                compacted_at=datetime.now(UTC))
             await ActivityService.log(
-                auth.user_id, ActivityAction.CREATE, "board", board.id, board.title, request=request
+                auth.user_id, ActivityAction.CREATE, "board", board.id, board.title,
+                metadata={"template": body.template_id} if body.template_id else None,
+                request=request
             )
+        await TemplateController.copy_preview(template, board)  # storage call: outside the tx
         return await _detail(board, BoardRole.EDITOR, auth.user_id)
 
     @staticmethod
