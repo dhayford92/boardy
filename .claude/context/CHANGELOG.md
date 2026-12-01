@@ -4,6 +4,28 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-01 (M4: templates; realtime keep-alive fix)
+- Templates (ADR-019): migration `6_…_m4_board_templates`. Four built-ins in code
+  (`template_docs.py`). `GET /templates`, `POST /boards/{id}/save-as-template` (images left out,
+  `images_removed` reported), `DELETE /templates/{id}`, and `template_id` on `POST /boards`.
+  Workspace purge deletes `templates/{workspace_id}/`.
+- Frontend: a "Start from a template" row on the Team boards view (blank + built-ins drawn with
+  the shared renderer + workspace templates with delete), and "Save as template" in the board
+  menu (name dialog; the toast reports dropped images). Boards with content but no preview get
+  one the first time an editor opens them.
+- **Bug fix (realtime, since M2):** the server no longer leaves the sender out when it echoes
+  awareness. y-websocket closes a socket that receives nothing for 30 s, and its own 15 s
+  awareness renewal echoed back is the keep-alive. Anyone alone on a board was reconnecting
+  about every 30 s ("Reconnecting…" banner), and the forced reconnect first replayed a used
+  ticket (4401). Verified: 70 s alone → 1 ticket, 0 closes. Regression test added.
+- Tests: `tests/test_templates.py` (4) + the realtime echo test; suite 82 passed.
+- Browser-verified: template row previews; Kanban/Retrospective boards open with their
+  content clear of the toolbar; Save as template → it appears in the row → a board made from it
+  has the same frames and notes; that board's card gets a preview after just opening it.
+- Seen in that run: "Failed to find Server Action" errors from a browser tab that was still
+  running the previous frontend build after a redeploy (it needs a reload). That's Next.js
+  build-version skew, not a template bug.
+
 ## 2026-12-01 (M4: comments)
 - Migration `5_…_m4_comments`: `comment_threads`, `comments` (ADR-018). Endpoints: list/create
   threads, resolve/reopen/move, reply, edit (author), delete (author or editor; the last comment

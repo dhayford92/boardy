@@ -238,7 +238,8 @@ is the minimum effective board role (§2) or workspace role.
 | WS | `/core/api/v1/client/boards/{board_id}/ws?ticket=` | ticket | Yjs sync + awareness + `comments.changed` events |
 | POST | `/core/api/v1/client/boards/{board_id}/thumbnail` | editor (rate limit `THUMBNAIL_UPLOAD`) | presigned PUT for the board preview PNG (fresh key per upload) |
 | POST | `/core/api/v1/client/boards/{board_id}/thumbnail/complete` | editor | verify the PNG, make it the preview, delete the previous one (ADR-015) |
-| POST | `/core/api/v1/client/boards/{board_id}/save-as-template` | editor | copy into a workspace template |
+| POST | `/core/api/v1/client/boards/{board_id}/save-as-template` | editor + workspace member | copy into a workspace template (`board_templates`; images left out, ADR-019) |
+| DELETE | `/core/api/v1/client/templates/{template_id}` | creator / workspace admin | delete a workspace template |
 | GET | `/core/api/v1/client/templates?workspace_id` | member | system + workspace templates |
 
 ### `/core`: assets & comments
@@ -276,7 +277,7 @@ They come from the abstract `TimestampedModel` base (`src/libs/base_model.py`, A
 | `workspaces` | name, slug, is_personal | created_by → `created_workspaces` | unique(slug) |
 | `workspace_members` | role (`owner`/`admin`/`member`) | workspace → `members`, user → `workspace_memberships` | unique(workspace, user); index(user) |
 | `workspace_invites` | email, role, token_hash, expires_at, accepted_at?, revoked_at? | workspace → `invites`, invited_by → `sent_invites` | unique(token_hash); index(workspace, email) |
-| `boards` | title, visibility (`workspace`/`private`), thumbnail_key?, is_template, template_scope (`system`/`workspace`)? | workspace → `boards`, created_by → `created_boards` | index(workspace, deleted_at); GIN trigram on title |
+| `boards` | title, visibility (`workspace`/`private`), thumbnail_key? (templates: see `board_templates`, ADR-019) | workspace → `boards`, created_by → `created_boards` | index(workspace, deleted_at); GIN trigram on title |
 | `board_members` | role (`editor`/`commenter`/`viewer`) | board → `members`, user → `board_memberships`, added_by → `added_board_members` | unique(board, user); index(user) |
 | `board_share_links` | token_hash, role, expires_at?, revoked_at? | board → `share_links`, created_by → `created_share_links` | unique(token_hash) |
 | `board_favorites` | — | user → `favorites`, board → `favorited_by` | unique(user, board) |

@@ -130,6 +130,19 @@ Domain models extend `TimestampedModel` (`src/libs/base_model.py`): `id` UUID PK
 
 **Indexes:** (thread_id, created_at). Migration `5_20261201152743_m4_comments.py`.
 
+### `board_templates` (`BoardTemplateModel`, M4)
+| Column | Type | Notes |
+|--------|------|-------|
+| workspace_id | FK workspaces (CASCADE) | related_name `templates` |
+| created_by_id | FK users (CASCADE) | |
+| title | varchar(120) | |
+| snapshot | bytea | complete Yjs update, image layers stripped (ADR-019) |
+| layer_count | int | |
+| thumbnail_key | varchar(255)? | `templates/{workspace_id}/{id}.png` |
+
+**Indexes:** (workspace_id, deleted_at). Migration `6_20261201155905_m4_board_templates.py`.
+Built-in templates have no rows (they're defined in code).
+
 ### `board_favorites` (`BoardFavoriteModel`)
 | Column | Type | Notes |
 |--------|------|-------|

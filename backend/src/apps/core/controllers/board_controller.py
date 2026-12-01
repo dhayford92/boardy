@@ -3,6 +3,7 @@ Boards: list/search/favourites, CRUD, duplicate (copies the Yjs document).
 Authorization via BoardAccessService; access changes are pushed to open sockets.
 """
 import logging
+import uuid
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from tortoise.transactions import in_transaction
 
 from src.apps.core.controllers.template_controller import TemplateController
 from src.apps.core.controllers.thumbnail_controller import ThumbnailController, thumbnail_url
+from src.apps.core.models.asset_model import AssetModel
 from src.apps.core.models.board_document_model import BoardDocumentModel
 from src.apps.core.models.board_favorite_model import BoardFavoriteModel
 from src.apps.core.models.board_model import BoardModel
@@ -29,7 +31,7 @@ from src.schemas.shared.base import ErrorCodes, PaginationParams
 from src.schemas.shared.responses import SuccessResponse
 from src.services.access.access_service import BoardAccessService, WorkspaceAccessService
 from src.services.activity.activity_service import ActivityService
-from src.services.realtime.document_store import DocumentStore
+from src.services.boards.board_copy import BoardCopier
 from src.services.realtime.room_manager import room_manager
 
 logger = logging.getLogger(__name__)
@@ -176,16 +178,31 @@ class BoardController:
         if len(title) > 120:
             title = f"{board.title[:113]} (copy)"
         await room_manager.flush_board(board.id)  # include the last second of live edits
-        async with in_transaction():
-            copy = await BoardModel.create(
-                workspace_id=board.workspace_id,
-                created_by_id=auth.user_id, title=title,
-                visibility=board.visibility
-            )
-            await DocumentStore.copy(board.id, copy.id)
-            await ActivityService.log(auth.user_id, ActivityAction.CREATE, "board", copy.id,
-                                      copy.title, metadata={"duplicated_from": str(board.id)},
-                                      request=request)
+        # Images get their own copies (storage first, outside the transaction).
+        copy_id = uuid.uuid4()
+        prepared = await BoardCopier.prepare(board.id, copy_id, auth.user_id)
+        try:
+            async with in_transaction():
+                copy = await BoardModel.create(
+                    id=copy_id,
+                    workspace_id=board.workspace_id,
+                    created_by_id=auth.user_id, title=title,
+                    visibility=board.visibility
+                )
+                if prepared.state:
+                    await BoardDocumentModel.create(board=copy, snapshot=prepared.state,
+                                                    snapshot_version=1, compacted_at=datetime.now(UTC))
+                if prepared.assets:
+                    await AssetModel.bulk_create(prepared.assets)
+                await ActivityService.log(auth.user_id, ActivityAction.CREATE, "board", copy.id,
+                                          copy.title, metadata={"duplicated_from": str(board.id),
+                                                                "images_copied": len(prepared.assets)},
+                                          request=request)
+        except Exception:
+            await BoardCopier.discard(copy_id)
+            raise
+        if prepared.images_unavailable:
+            logger.info("Duplicate %s: %d image(s) left uncopied", copy_id, prepared.images_unavailable)
         await ThumbnailController.copy_for_duplicate(board, copy)  # storage call: outside the tx
         return await _detail(copy, BoardRole.EDITOR, auth.user_id)
 

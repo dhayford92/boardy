@@ -3,6 +3,36 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-019: Board templates (M4), superseding the template columns on `boards`
+- **Date:** 2026-12-01
+- **Status:** accepted (the user chose this over docs/ARCHITECTURE.md's `boards.is_template` +
+  `template_scope`)
+- **Decisions:**
+  - **Workspace templates** are rows in a separate table, `board_templates` (workspace, creator,
+    title, a frozen Yjs snapshot, layer count, preview key). Templates are not boards, so board
+    lists, search, shared-with-me, sharing, realtime and access checks need no template
+    filters.
+  - **Built-in templates** (Kanban, Retrospective, Brainstorm, Flowchart) are defined in code
+    (`src/services/templates/template_docs.py`) as layer lists and built into a Yjs state with
+    pycrdt on demand (cached). They have no workspace and no rows. They're shifted to (120, 120)
+    so new boards don't open with content under the toolbar and top bar. `GET /templates`
+    returns their layers, and the picker draws previews with the shared renderer (ADR-017).
+  - **Creating a board** takes `template_id` (`system:<slug>` or a workspace template's UUID; other
+    workspaces' ids → 404) and writes the state as the new board's first snapshot.
+  - **Images are left out** of templates: assets belong to their source board and reads are
+    checked against it, so they'd be broken in new boards. Saving strips image layers and
+    connectors attached to them, and reports `images_removed`. The board's preview is reused
+    for the template only when nothing was removed. Copying assets is future work, together
+    with the same problem in Duplicate (copied boards keep asset ids their viewers may not be
+    able to read).
+  - Saving needs an editor who is a workspace member (guests can't copy content into the
+    workspace). Deleting needs the creator or a workspace admin, and is a hard delete plus its
+    preview object. Workspace purges delete `templates/{workspace_id}/`.
+  - Boards that have content but no preview (e.g. just made from a template) get one the first
+    time an editor opens them.
+- **Consequences:** docs/ARCHITECTURE.md's template columns on `boards` were never built, and
+  the doc now points here.
+
 ## ADR-018: Comments (M4)
 - **Date:** 2026-12-01
 - **Status:** accepted

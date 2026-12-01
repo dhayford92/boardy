@@ -59,7 +59,7 @@ there is one, else the OAuth picture, else null (ADR-016).
 | Method | Path | Auth / role | Purpose | Consumed by (web) |
 |--------|------|-------------|---------|-------------------|
 | GET | `/core/api/v1/client/boards?workspace_id&search&favorites&page&limit` | member | `BoardListSchema`; members don't see others' private boards | `listBoards` → board-grid |
-| POST | `/core/api/v1/client/boards` | member | `{workspace_id, title?, visibility?}` → 201 detail | `createBoard` → new-board-tile |
+| POST | `/core/api/v1/client/boards` | member | `{workspace_id, title?, visibility?, template_id?}` → 201 detail | `createBoard` → new-board-tile, template-strip |
 | GET | `/core/api/v1/client/boards/{board_id}` | viewer | `BoardDetailSchema` (+ workspace name/slug, my role, is_favorite) | `getBoard` → /board/[boardId] |
 | PATCH | `/core/api/v1/client/boards/{board_id}` | editor; visibility: creator/admin | `{title?, visibility?}` | `updateBoard` → rename-board-provider |
 | DELETE | `/core/api/v1/client/boards/{board_id}` | creator / workspace admin | soft delete | `deleteBoard` → board-actions |
@@ -83,6 +83,16 @@ Every board row (`BoardTableSchema`) has `thumbnail_url`: a presigned GET valid 
 | DELETE | `/core/api/v1/client/boards/{board_id}/share-links/{link_id}` | editor | revoke | `revokeShareLink` → share-dialog |
 | GET | `/core/api/v1/client/share-links/{token}` | verified (rate limit `OTP_VERIFICATION`) | preview a link before joining | `previewShareLink` → /share/[token] |
 | POST | `/core/api/v1/client/share-links/{token}/join` | verified (rate limit `OTP_VERIFICATION`) | gain the link's role → `BoardDetailSchema` | `joinShareLink` → /share/[token] |
+
+## `/core`: templates (ADR-019)
+| Method | Path | Auth / role | Purpose | Consumed by (web) |
+|--------|------|-------------|---------|-------------------|
+| GET | `/core/api/v1/client/templates?workspace_id` | workspace member | `{system: [{id: "system:<slug>", title, description, layers}], workspace: [{id, title, created_by, created_at, layer_count, thumbnail_url, can_delete}]}` | `listTemplates` → template-strip |
+| POST | `/core/api/v1/client/boards/{board_id}/save-as-template` | editor + workspace member (rate limit `CREATE_RESOURCE`) | `{title?}` → 201 template + `images_removed`; 400 when nothing is left to save | `saveAsTemplate` → save-template-dialog (board menu) |
+| DELETE | `/core/api/v1/client/templates/{template_id}` | creator or workspace admin (others: 403; other workspaces: 404) | hard delete + preview object | `deleteTemplate` → template-strip |
+
+`POST /core/api/v1/client/boards` also takes `template_id` (`system:<slug>` or a workspace
+template UUID; unknown or other workspace → 404).
 
 ## `/core`: comments (ADR-018)
 | Method | Path | Auth / role | Purpose | Consumed by (web) |
