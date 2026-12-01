@@ -1,6 +1,6 @@
 """
 Template content (ADR-019): built-in ("system") templates defined here as layer lists, and the
-Yjs plumbing to turn layers into a board document, or to clean a saved board for reuse.
+Yjs plumbing to turn layers into a board document.
 
 Document shape (must match the web client, frontend/lib/board/store.ts):
   layers: Map<layer_id, Map<field, value>>   layer_order: Array<layer_id> (back → front)
@@ -138,26 +138,3 @@ def system_state(template_id: str) -> bytes:
     layers = [{**layer, "x": layer["x"] + dx, "y": layer["y"] + dy} if "x" in layer else layer
               for layer in SYSTEM_BY_ID[template_id].layers]
     return build_state(layers)
-
-
-def strip_images(state: bytes) -> tuple[bytes, int, int]:
-    """Remove image layers (and connectors attached to them) from a board's state.
-    Returns (new state, images removed, layers left). Image assets belong to their source
-    board, so a board made from a template couldn't load them (ADR-019)."""
-    doc = Doc()
-    doc.apply_update(state)
-    lmap = doc.get(LAYERS, type=Map)
-    order = doc.get(ORDER, type=Array)
-    images = {lid for lid, layer in lmap.items() if isinstance(layer, Map) and layer.get("type") == "image"}
-    doomed = set(images) | {
-        lid for lid, layer in lmap.items()
-        if isinstance(layer, Map) and layer.get("type") == "connector"
-        and (layer.get("from_id") in images or layer.get("to_id") in images)
-    }
-    with doc.transaction():
-        for lid in doomed:
-            del lmap[lid]
-        for i in reversed(range(len(order))):
-            if order[i] in doomed:
-                del order[i]
-    return doc.get_update(), len(images), len(lmap)

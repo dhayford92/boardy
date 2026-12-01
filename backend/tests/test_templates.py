@@ -117,7 +117,7 @@ def test_rules_and_errors(client, outbox):
     only_image = _board(client, me)
     _fill(client, only_image["id"], [CONTENT[2]])
     res = client.post(f"{BOARDS}/{only_image['id']}/save-as-template", headers=me["headers"], json={})
-    assert res.status_code == 400 and "images" in res.json()["detail"]
+    assert res.status_code == 400  # its only image doesn't exist, so nothing is left
 
     source = _board(client, me)
     _fill(client, source["id"], CONTENT[:2])
@@ -140,3 +140,46 @@ def test_rules_and_errors(client, outbox):
     for bad in ["system:nope", str(uuid.uuid4()), "not-a-uuid"]:
         assert client.post(BOARDS, headers=me["headers"],
                            json={"workspace_id": source["workspace_id"], "template_id": bad}).status_code == 404
+
+
+def test_templates_carry_their_images(client, outbox):
+    """ADR-021: images are copied into the template, and again into each board made from it,
+    so neither depends on the source board."""
+    from src.apps.core.models.board_template_model import BoardTemplateAssetModel
+    from src.services.storage.storage_service import storage_service
+    from tests.test_assets import ASSETS, _upload
+    from tests.test_duplicate import _member
+
+    owner = register(client)
+    member = _member(client, owner)
+    source = _board(client, owner)
+    ticket = _upload(client, owner["headers"], source["id"], PNG)
+    client.post(f"{ASSETS}/{ticket['asset_id']}/complete", headers=owner["headers"], json={"width": 8, "height": 8})
+    _fill(client, source["id"], [
+        {"id": "pic", "type": "image", "asset_id": ticket["asset_id"], "x": 0, "y": 0, "width": 8, "height": 8,
+         "fill": "#ffffff"},
+        {"id": "box", "type": "rectangle", "x": 0, "y": 40, "width": 10, "height": 10, "fill": "#000000"},
+        {"id": "arrow", "type": "connector", "from_id": "pic", "to_id": "box", "fill": "#000000"},
+    ])
+
+    saved = client.post(f"{BOARDS}/{source['id']}/save-as-template", headers=owner["headers"], json={}).json()
+    assert saved["images_removed"] == 0 and saved["layer_count"] == 3
+    rows = client.portal.call(lambda: BoardTemplateAssetModel.filter(template_id=uuid.UUID(saved["id"])).all())
+    assert len(rows) == 1 and rows[0].storage_key.startswith(f"templates/{source['workspace_id']}/{saved['id']}/")
+
+    # The source goes private: a member's board from the template still has its image.
+    client.patch(f"{BOARDS}/{source['id']}", headers=owner["headers"], json={"visibility": "private"})
+    res = client.post(BOARDS, headers=member["headers"],
+                      json={"workspace_id": source["workspace_id"], "template_id": saved["id"]})
+    assert res.status_code == 201, res.text
+    board = res.json()
+    layers = _layers(client, member, board["id"])
+    new_id = layers["pic"]["asset_id"]
+    assert new_id not in (ticket["asset_id"], str(rows[0].id)) and layers["arrow"]["from_id"] == "pic"
+    read = client.get(f"{ASSETS}/{new_id}", headers=member["headers"])
+    assert read.status_code == 200 and httpx.get(read.json()["url"]).content == PNG
+
+    # Deleting the template removes its image copies; the board keeps its own.
+    assert client.delete(f"{TEMPLATES}/{saved['id']}", headers=owner["headers"]).status_code == 200
+    assert client.portal.call(storage_service.head, rows[0].storage_key) is None
+    assert client.get(f"{ASSETS}/{new_id}", headers=member["headers"]).status_code == 200

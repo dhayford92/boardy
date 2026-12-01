@@ -23,7 +23,9 @@ export default function SaveTemplateDialog({ board, onClose }: { board: { id: st
       const removed = result.data.images_removed;
       toast.success(
         `Saved "${result.data.title}" as a template`,
-        removed ? { description: `${removed} ${removed === 1 ? "image wasn't" : "images weren't"} included: templates don't carry images yet.` } : undefined,
+        removed
+          ? { description: `${removed} ${removed === 1 ? "image" : "images"} couldn't be included (deleted, or from a board you can't open).` }
+          : undefined,
       );
       onClose();
     },
@@ -41,7 +43,7 @@ export default function SaveTemplateDialog({ board, onClose }: { board: { id: st
         >
           <DialogHeader>
             <DialogTitle>Save as template</DialogTitle>
-            <DialogDescription>Everyone in the workspace can start new boards from it. Images aren&apos;t included.</DialogDescription>
+            <DialogDescription>Everyone in the workspace can start new boards from it, images included.</DialogDescription>
           </DialogHeader>
           <Input
             className="my-4"

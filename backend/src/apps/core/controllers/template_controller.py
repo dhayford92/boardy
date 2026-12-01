@@ -3,7 +3,7 @@ Board templates (ADR-019): built-in templates (code) + workspace templates (boar
 
 - GET    /templates?workspace_id         list both (workspace member)
 - POST   /boards/{id}/save-as-template   snapshot a board into a workspace template (editor who is
-                                         a workspace member; image layers are left out)
+                                         a workspace member); its images are copied with it (ADR-021)
 - DELETE /templates/{id}                 creator or workspace admin
 - POST   /boards {template_id}           (BoardController) starts the new board from a template
 """
@@ -12,10 +12,12 @@ import uuid
 from uuid import UUID
 
 from fastapi import HTTPException, Request, status
+from tortoise.transactions import in_transaction
 
 from src.apps.core.controllers.thumbnail_controller import thumbnail_key
+from src.apps.core.models.asset_model import AssetModel
 from src.apps.core.models.board_model import BoardModel
-from src.apps.core.models.board_template_model import BoardTemplateModel
+from src.apps.core.models.board_template_model import BoardTemplateAssetModel, BoardTemplateModel
 from src.apps.core.models.core_enum import BoardRole, WorkspaceRole
 from src.apps.users.models.user_enum import ActivityAction
 from src.schemas.core.template_schemas import (
@@ -34,13 +36,20 @@ from src.services.access.access_service import (
     WorkspaceAccessService,
 )
 from src.services.activity.activity_service import ActivityService
+from src.services.boards.board_copy import (
+    ImageSource,
+    board_asset_resolver,
+    board_asset_rows,
+    copy_images,
+    discard_prefix,
+    layer_count,
+)
 from src.services.realtime.document_store import DocumentStore
 from src.services.realtime.room_manager import room_manager
 from src.services.storage.storage_service import storage_service
 from src.services.templates.template_docs import (
     SYSTEM_BY_ID,
     SYSTEM_TEMPLATES,
-    strip_images,
     system_state,
 )
 
@@ -56,6 +65,11 @@ def _not_found() -> HTTPException:
 
 def _template_key(workspace_id: UUID, template_id: UUID) -> str:
     return f"templates/{workspace_id}/{template_id}.png"
+
+
+def _assets_prefix(workspace_id: UUID, template_id: UUID) -> str:
+    """Where a template's image copies live (deleted with the template or the workspace)."""
+    return f"templates/{workspace_id}/{template_id}/"
 
 
 def _can_delete(t: BoardTemplateModel, user_id: UUID, role: WorkspaceRole) -> bool:
@@ -94,27 +108,47 @@ class TemplateController:
                                 headers={"X-Error-Code": ErrorCodes.AUTH_FORBIDDEN})
         await room_manager.flush_board(board.id)  # include the last second of live edits
         loaded = await DocumentStore.load(board.id)
-        state, images_removed, layer_count = strip_images(loaded.state) if loaded.state else (b"", 0, 0)
-        if layer_count == 0:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST,
-                                detail="There's nothing on this board to save as a template"
-                                + (" (images aren't included in templates)" if images_removed else ""),
-                                headers={"X-Error-Code": ErrorCodes.INVALID_INPUT})
 
-        template = await BoardTemplateModel.create(
-            workspace_id=board.workspace_id, created_by_id=auth.user_id,
-            title=body.title or board.title, snapshot=state, layer_count=layer_count)
-        # The board's preview shows its images; only reuse it when nothing was removed.
-        if board.thumbnail_key and not images_removed:
+        # Images come along as template-owned copies (ADR-021). Any the caller may not copy
+        # (or that are gone) are dropped, so the template never holds a broken reference.
+        template_id = uuid.uuid4()
+        prefix = _assets_prefix(board.workspace_id, template_id)
+        copied = await copy_images(loaded.state, board_asset_resolver(board.id, auth.user_id),
+                                   lambda new_id, ext: f"{prefix}{new_id}.{ext}", drop_unavailable=True)
+        count = layer_count(copied.state)
+        if count == 0:
+            await discard_prefix(prefix)
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                detail="There's nothing on this board to save as a template",
+                                headers={"X-Error-Code": ErrorCodes.INVALID_INPUT})
+        try:
+            async with in_transaction():
+                template = await BoardTemplateModel.create(
+                    id=template_id, workspace_id=board.workspace_id, created_by_id=auth.user_id,
+                    title=body.title or board.title, snapshot=copied.state, layer_count=count)
+                if copied.images:
+                    await BoardTemplateAssetModel.bulk_create([
+                        BoardTemplateAssetModel(
+                            id=i.id, template_id=template_id, storage_key=i.storage_key,
+                            content_type=i.source.content_type, size_bytes=i.source.size_bytes,
+                            width=i.source.width, height=i.source.height)
+                        for i in copied.images])
+        except Exception:
+            await discard_prefix(prefix)
+            raise
+
+        # The board's preview matches the template unless images had to be dropped.
+        if board.thumbnail_key and not copied.unavailable:
             key = _template_key(board.workspace_id, template.id)
             if await storage_service.copy(board.thumbnail_key, key):
                 template.thumbnail_key = key
                 await template.save(update_fields=["thumbnail_key"])
         await ActivityService.log(auth.user_id, ActivityAction.CREATE, "board_template", template.id,
-                                  template.title, metadata={"from_board": str(board.id)}, request=request)
+                                  template.title, metadata={"from_board": str(board.id),
+                                                            "images": len(copied.images)}, request=request)
         await template.fetch_related("created_by")
         return SavedTemplateSchema(**_row(template, auth.user_id, membership.role),
-                                   images_removed=images_removed)
+                                   images_removed=copied.unavailable)
 
     @staticmethod
     async def delete_template(auth, template_id: UUID, request: Request) -> SuccessResponse:
@@ -131,7 +165,8 @@ class TemplateController:
                                 headers={"X-Error-Code": ErrorCodes.AUTH_FORBIDDEN})
         if template.thumbnail_key:
             await storage_service.delete(template.thumbnail_key)
-        await template.delete()
+        await discard_prefix(_assets_prefix(template.workspace_id, template.id))
+        await template.delete()  # cascades to board_template_assets
         await ActivityService.log(auth.user_id, ActivityAction.DELETE, "board_template", template_id,
                                   template.title, request=request)
         return SuccessResponse(message="Template deleted")
@@ -139,13 +174,15 @@ class TemplateController:
     # ==== used by BoardController.create_board ================================
 
     @staticmethod
-    async def resolve(template_id: str, workspace_id: UUID) -> tuple[bytes, BoardTemplateModel | None]:
-        """(initial document state, workspace template row or None for built-ins). 404 for
-        unknown ids and for templates of other workspaces."""
+    async def materialize(template_id: str, workspace_id: UUID, board_id: UUID,
+                          user_id: UUID) -> tuple[bytes, BoardTemplateModel | None, list[AssetModel]]:
+        """The new board's first document state, the workspace template (None for built-ins),
+        and unsaved `assets` rows for the template's images, already copied to the board's
+        prefix (ADR-021). 404 for unknown ids and other workspaces' templates."""
         if template_id.startswith("system:"):
             if template_id not in SYSTEM_BY_ID:
                 raise _not_found()
-            return system_state(template_id), None
+            return system_state(template_id), None, []
         try:
             tid = UUID(template_id)
         except ValueError:
@@ -153,7 +190,18 @@ class TemplateController:
         template = await BoardTemplateModel.get_or_none(id=tid, workspace_id=workspace_id, deleted_at=None)
         if template is None:
             raise _not_found()
-        return bytes(template.snapshot), template
+
+        async def resolve(asset_id: str) -> ImageSource | None:
+            try:
+                row = await BoardTemplateAssetModel.get_or_none(id=UUID(asset_id), template_id=template.id)
+            except ValueError:
+                return None
+            return ImageSource(row.storage_key, row.content_type, row.size_bytes, row.width, row.height) \
+                if row else None
+
+        copied = await copy_images(bytes(template.snapshot), resolve,
+                                   lambda new_id, ext: f"{board_id}/{new_id}.{ext}")
+        return copied.state, template, board_asset_rows(copied.images, board_id, user_id)
 
     @staticmethod
     async def copy_preview(template: BoardTemplateModel | None, board: BoardModel) -> None:

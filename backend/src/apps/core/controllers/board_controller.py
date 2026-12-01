@@ -103,23 +103,35 @@ class BoardController:
     @staticmethod
     async def create_board(auth, body: CreateBoardSchema, request: Request) -> BoardDetailSchema:
         await WorkspaceAccessService.require_member(body.workspace_id, auth.user_id)
-        state, template = (await TemplateController.resolve(body.template_id, body.workspace_id)
-                           if body.template_id else (None, None))
-        async with in_transaction():
-            board = await BoardModel.create(
-                workspace_id=body.workspace_id,
-                created_by_id=auth.user_id,
-                title=body.title,
-                visibility=body.visibility
-            )
-            if state:
-                await BoardDocumentModel.create(board=board, snapshot=state, snapshot_version=1,
-                                                compacted_at=datetime.now(UTC))
-            await ActivityService.log(
-                auth.user_id, ActivityAction.CREATE, "board", board.id, board.title,
-                metadata={"template": body.template_id} if body.template_id else None,
-                request=request
-            )
+        board_id = uuid.uuid4()
+        state, template, asset_rows = None, None, []
+        if body.template_id:
+            # Template images become this board's own assets (ADR-021): storage first.
+            state, template, asset_rows = await TemplateController.materialize(
+                body.template_id, body.workspace_id, board_id, auth.user_id)
+        try:
+            async with in_transaction():
+                board = await BoardModel.create(
+                    id=board_id,
+                    workspace_id=body.workspace_id,
+                    created_by_id=auth.user_id,
+                    title=body.title,
+                    visibility=body.visibility
+                )
+                if state:
+                    await BoardDocumentModel.create(board=board, snapshot=state, snapshot_version=1,
+                                                    compacted_at=datetime.now(UTC))
+                if asset_rows:
+                    await AssetModel.bulk_create(asset_rows)
+                await ActivityService.log(
+                    auth.user_id, ActivityAction.CREATE, "board", board.id, board.title,
+                    metadata={"template": body.template_id} if body.template_id else None,
+                    request=request
+                )
+        except Exception:
+            if asset_rows:
+                await BoardCopier.discard(board_id)
+            raise
         await TemplateController.copy_preview(template, board)  # storage call: outside the tx
         return await _detail(board, BoardRole.EDITOR, auth.user_id)
 
@@ -180,7 +192,7 @@ class BoardController:
         await room_manager.flush_board(board.id)  # include the last second of live edits
         # Images get their own copies (storage first, outside the transaction).
         copy_id = uuid.uuid4()
-        prepared = await BoardCopier.prepare(board.id, copy_id, auth.user_id)
+        prepared, asset_rows = await BoardCopier.prepare(board.id, copy_id, auth.user_id)
         try:
             async with in_transaction():
                 copy = await BoardModel.create(
@@ -192,17 +204,17 @@ class BoardController:
                 if prepared.state:
                     await BoardDocumentModel.create(board=copy, snapshot=prepared.state,
                                                     snapshot_version=1, compacted_at=datetime.now(UTC))
-                if prepared.assets:
-                    await AssetModel.bulk_create(prepared.assets)
+                if asset_rows:
+                    await AssetModel.bulk_create(asset_rows)
                 await ActivityService.log(auth.user_id, ActivityAction.CREATE, "board", copy.id,
                                           copy.title, metadata={"duplicated_from": str(board.id),
-                                                                "images_copied": len(prepared.assets)},
+                                                                "images_copied": len(asset_rows)},
                                           request=request)
         except Exception:
             await BoardCopier.discard(copy_id)
             raise
-        if prepared.images_unavailable:
-            logger.info("Duplicate %s: %d image(s) left uncopied", copy_id, prepared.images_unavailable)
+        if prepared.unavailable:
+            logger.info("Duplicate %s: %d image layer(s) left uncopied", copy_id, prepared.unavailable)
         await ThumbnailController.copy_for_duplicate(board, copy)  # storage call: outside the tx
         return await _detail(copy, BoardRole.EDITOR, auth.user_id)
 
