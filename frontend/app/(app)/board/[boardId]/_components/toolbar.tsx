@@ -1,6 +1,5 @@
 "use client";
 import {
-  CircleIcon,
   FrameIcon,
   ImageIcon,
   LoaderIcon,
@@ -9,12 +8,12 @@ import {
   MoveUpRightIcon,
   PencilIcon,
   Redo2Icon,
-  SquareIcon,
   StickyNoteIcon,
   TypeIcon,
   Undo2Icon,
 } from "lucide-react";
 import { CanvasMode, LayerType, type CanvasState, type InsertableLayer } from "@/types/canvas";
+import ShapeTool from "./shape-tool";
 import ToolButton from "./tool-button";
 
 interface ToolbarProps {
@@ -30,11 +29,10 @@ interface ToolbarProps {
   onImage: () => void;
 }
 
+// Rectangle and ellipse live behind one "Shapes" button (shape-tool.tsx).
 const INSERT_TOOLS: { label: string; icon: typeof TypeIcon; type: InsertableLayer }[] = [
   { label: "Text", icon: TypeIcon, type: LayerType.Text },
   { label: "Sticky note", icon: StickyNoteIcon, type: LayerType.Note },
-  { label: "Rectangle", icon: SquareIcon, type: LayerType.Rectangle },
-  { label: "Ellipse", icon: CircleIcon, type: LayerType.Ellipse },
   { label: "Frame", icon: FrameIcon, type: LayerType.Frame },
 ];
 
@@ -60,6 +58,7 @@ export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUn
             isActive={canvasState.mode === CanvasMode.Inserting && canvasState.layerType === type}
           />
         ))}
+        <ShapeTool canvasState={canvasState} setCanvasState={setCanvasState} disabled={readOnly} />
         <ToolButton
           label="Pen"
           icon={PencilIcon}
@@ -97,5 +96,5 @@ export default function Toolbar({ canvasState, setCanvasState, undo, redo, canUn
 }
 
 export function ToolbarSkeleton() {
-  return <div className="bg-background absolute top-1/2 left-2 h-[480px] w-[52px] -translate-y-1/2 rounded-md shadow-md" />;
+  return <div className="bg-background absolute top-1/2 left-2 h-[440px] w-[52px] -translate-y-1/2 rounded-md shadow-md" />;
 }
