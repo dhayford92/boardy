@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,7 +13,8 @@ import { hasRole, useProfile, useWorkspaces } from "@/hooks/use-workspaces";
 import type { BoardDetail } from "@/lib/models";
 import { useRenameBoard } from "@/providers/rename-board-provider";
 
-export default function Info({ board }: { board: BoardDetail }) {
+/** `actions`: extra buttons before the board menu (the canvas passes the export menu). */
+export default function Info({ board, actions }: { board: BoardDetail; actions?: ReactNode }) {
   const router = useRouter();
   const openRename = useRenameBoard();
   const [sharing, setSharing] = useState(false);
@@ -55,6 +56,7 @@ export default function Info({ board }: { board: BoardDetail }) {
           <ShareDialog board={board} open={sharing} onOpenChange={setSharing} />
         </>
       )}
+      {actions}
       <BoardActions
         board={board}
         canManage={canManage}

@@ -4,6 +4,22 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-01 (M3: avatar uploads)
+- Migration `4_…_m3_avatar_key`: `users.avatar_key`. Endpoints `POST /profile/avatar`,
+  `POST /profile/avatar/complete`, `DELETE /profile/avatar` (ADR-016). Settings
+  `AVATAR_MAX_BYTES` (512 KiB) and `AVATAR_READ_URL_SECONDS` (1 h); rate limit `AVATAR_UPLOAD`.
+- All user/member payloads (auth, profile, workspace members, board members) build
+  `avatar_url` with `avatar_url(user)`. Account deletion clears the key and deletes
+  `avatars/{user_id}/`.
+- Refactor: `verify_png_upload` (`src/services/storage/uploads.py`) now shared by thumbnails and
+  avatars. `storage_service.read_url` takes an optional expiry.
+- Frontend: `lib/avatar.ts` (centre-crop → 256×256 PNG → presigned PUT → complete); an avatar
+  picker (upload / change / remove) on the profile tab. It invalidates the profile, workspace
+  and board queries so member lists update.
+- Tests: `tests/test_avatar.py` (4 tests); full suite 73 passed. Browser-verified: a 400×300
+  upload is stored as a 256×256 PNG with the sides cropped, and shows on the profile page, in
+  the user menu and in workspace members. Remove → initials, key cleared, object deleted.
+
 ## 2026-12-01 (M3: thumbnails, and the M3 record)
 - Board preview thumbnails (ADR-015). `POST …/boards/{id}/thumbnail` (presigned PUT, rate limit
   `THUMBNAIL_UPLOAD` 10/min) and `POST …/boards/{id}/thumbnail/complete` (size + PNG magic

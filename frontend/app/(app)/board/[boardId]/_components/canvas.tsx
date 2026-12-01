@@ -34,6 +34,7 @@ import {
 import type { BoardDetail } from "@/lib/models";
 import { toast } from "sonner";
 import { CanvasMode, LayerType, isBox, type Camera, type CanvasState, type Point, type Side, type XYWH } from "@/types/canvas";
+import ExportMenu from "./export-menu";
 import Info from "./info";
 import { LayerPreview } from "./layers/layer-preview";
 import { CursorsPresence, Participants } from "./presence";
@@ -344,7 +345,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
 
   return (
     <main className="relative h-screen w-full touch-none overflow-hidden bg-neutral-100 select-none dark:bg-neutral-900">
-      <Info board={board} />
+      <Info board={board} actions={<ExportMenu title={board.title} store={store} selection={selection} />} />
       <Participants peers={peers} me={me ? { id: me.id, name: me.full_name, color: myColor } : null} />
       <Toolbar
         canvasState={canvasState}

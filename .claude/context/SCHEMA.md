@@ -18,7 +18,8 @@ Domain models extend `TimestampedModel` (`src/libs/base_model.py`): `id` UUID PK
 | email | varchar(320) | unique; stored lower-cased. Deleted accounts become `deleted+{id}@deleted.invalid` |
 | full_name | varchar(120) | |
 | password_hash | varchar(255)? | null for OAuth-only accounts |
-| avatar_url | text? | OAuth provider avatar (uploads in M3) |
+| avatar_url | text? | OAuth provider picture (external URL) |
+| avatar_key | varchar(255)? | uploaded avatar `avatars/{user_id}/{uuid}.png`; wins over avatar_url (ADR-016). Migration `4_20261201143940_m3_avatar_key.py` |
 | is_email_verified | bool | default false |
 | status | varchar(20) `AccountStatus` | `active` / `blocked` |
 | last_login_at | timestamptz? | |

@@ -29,7 +29,13 @@
 | GET | `/users/api/v1/client/profile` | client | — | `UserDetailSchema` (+ `has_password`) | `getProfile` → `useProfile()` |
 | PATCH | `/users/api/v1/client/profile` | client | — | `{full_name}` | `updateProfile` → profile-settings |
 | PATCH | `/users/api/v1/client/profile/password` | client | LOGIN | `{current_password?, new_password}` | `changePassword` → profile-settings |
-| DELETE | `/users/api/v1/client/profile` | client | — | soft delete + anonymise; 409 if owning a shared workspace | `deleteAccount` → profile-settings |
+| DELETE | `/users/api/v1/client/profile` | client | — | soft delete + anonymise (avatar files deleted); 409 if owning a shared workspace | `deleteAccount` → profile-settings |
+| POST | `/users/api/v1/client/profile/avatar` | client | `AVATAR_UPLOAD` 10/min | 201 `{avatar_id, upload_url, upload_headers, expires_in, max_bytes}`; presigned PUT, `image/png` only | `createAvatarUpload` → `uploadAvatar` (profile-settings) |
+| POST | `/users/api/v1/client/profile/avatar/complete` | client | — | `{avatar_id}` → `UserDetailSchema`; size (`AVATAR_MAX_BYTES`) + PNG check, 400 `INVALID_INPUT` / `ASSET_TOO_LARGE` / `ASSET_TYPE_NOT_ALLOWED`; replaces and deletes the old one; idempotent | `completeAvatar` → `uploadAvatar` |
+| DELETE | `/users/api/v1/client/profile/avatar` | client | — | remove the uploaded and OAuth picture → `UserDetailSchema`; idempotent | `removeAvatar` → profile-settings |
+
+`avatar_url` in every user/member payload is the uploaded avatar's presigned GET (1 h) when
+there is one, else the OAuth picture, else null (ADR-016).
 
 ## `/core`: workspaces & invites
 | Method | Path | Auth / role | Purpose | Consumed by (web) |

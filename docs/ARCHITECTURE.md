@@ -202,7 +202,8 @@ is the minimum effective board role (§2) or workspace role.
 | GET | `/users/api/v1/client/auth/oauth/{provider}/authorize-url` | public | LOGIN | provider URL + state |
 | POST | `/users/api/v1/client/auth/oauth/{provider}/callback` | public | LOGIN | code+state → tokens (link or create) |
 | GET | `/users/api/v1/client/profile` | client | — | current user |
-| PATCH | `/users/api/v1/client/profile` | client | — | name, avatar_asset |
+| PATCH | `/users/api/v1/client/profile` | client | — | name |
+| POST / DELETE | `/users/api/v1/client/profile/avatar` (+ `POST …/avatar/complete`) | client | `AVATAR_UPLOAD` | upload (presigned PUT of a browser-made 256×256 PNG) / remove the avatar (ADR-016) |
 | PATCH | `/users/api/v1/client/profile/password` | client | LOGIN | change password |
 | DELETE | `/users/api/v1/client/profile` | client | — | soft-delete account |
 
@@ -270,7 +271,7 @@ They come from the abstract `TimestampedModel` base (`src/libs/base_model.py`, A
 
 | Table | Key columns | Relations | Indexes / constraints |
 |-------|-------------|-----------|------------------------|
-| `users` | email, full_name, avatar_url? (OAuth; uploads M3), password_hash? (null for OAuth-only), is_email_verified, status (`active`/`blocked`), last_login_at | — | unique(email) (stored lower-cased) |
+| `users` | email, full_name, avatar_url? (OAuth picture), avatar_key? (uploaded, wins; ADR-016), password_hash? (null for OAuth-only), is_email_verified, status (`active`/`blocked`), last_login_at | — | unique(email) (stored lower-cased) |
 | `oauth_accounts` | provider (`github`/`google`), provider_account_id, email | user → `oauth_accounts` | unique(provider, provider_account_id) |
 | `workspaces` | name, slug, is_personal | created_by → `created_workspaces` | unique(slug) |
 | `workspace_members` | role (`owner`/`admin`/`member`) | workspace → `members`, user → `workspace_memberships` | unique(workspace, user); index(user) |

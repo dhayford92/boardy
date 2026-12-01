@@ -3,6 +3,27 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-016: Uploaded avatars
+- **Date:** 2026-12-01
+- **Status:** accepted
+- **Decisions:**
+  - New column `users.avatar_key` beside `avatar_url`. `avatar_url` stays the OAuth provider's
+    external picture; an uploaded avatar wins over it. Every response builds the URL with
+    `src/services/storage/avatars.avatar_url(user)`: a presigned GET valid for
+    `AVATAR_READ_URL_SECONDS` (1 h, longer than assets because avatars sit in long-lived UI
+    like the user menu). If a link lapses, Radix `Avatar` falls back to initials.
+  - The browser centre-crops the photo and redraws it as a **256×256 PNG** before uploading.
+    Avatars stay small and uniform, re-encoding strips EXIF (including GPS) from phone photos,
+    and the server only has to accept PNG (`AVATAR_MAX_BYTES`, 512 KiB).
+  - Same upload shape as thumbnails: a fresh key per upload (`avatars/{user_id}/{uuid}.png`,
+    built only from the caller's own id), verify then swap under a row lock, delete the old
+    object. The PNG check is shared: `src/services/storage/uploads.verify_png_upload`.
+  - "Remove" clears both `avatar_key` and `avatar_url`, so it means initials, not "back to the
+    GitHub picture". The OAuth picture is only copied in when a provider is first linked.
+  - Account deletion deletes the whole `avatars/{user_id}/` prefix (including abandoned uploads).
+- **Consequences:** Avatar URLs change on every response, so browsers re-download them after
+  refetches (4–5 KB each).
+
 ## ADR-015: M3 canvas objects, sharing, storage and thumbnails
 - **Date:** 2026-12-01
 - **Status:** accepted
