@@ -10,7 +10,7 @@ infinite canvas with live cursors. The most important property is real-time co-e
 never loses work.
 
 **Current state (2026-12-01):** M3 built (v0.2 scope): connectors, frames, images, board
-sharing (members + links), preview thumbnails (API tested; not yet checked in a browser). M2 (realtime
+sharing (members + links), preview thumbnails (tested, browser-verified). M2 (realtime
 canvas) and M1 (below) done. Self-hosted with `docker compose up`:
 accounts (email + optional GitHub/Google), workspaces with members/invites/roles, boards
 (create, rename, duplicate, delete, search, favourites, private/workspace visibility). Boards

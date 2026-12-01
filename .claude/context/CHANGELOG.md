@@ -17,7 +17,12 @@
   hide, and on leaving the board). The board card shows the preview, with the placeholder as
   fallback. `layerFontSize` moved to `geometry.ts` (shared by the canvas and thumbnails).
 - Tests: `tests/test_thumbnails.py` (5 tests); full suite 69 passed, about 40 s. Ruff, tsc and
-  eslint are clean. Not yet checked in a browser.
+  eslint are clean.
+- Browser-verified (production build against the compose backend): edit, then leave the board
+  → the upload runs on unmount → the card shows the rendered preview (note text, connector
+  arrow, shapes). Untouched boards keep the placeholder. Bug found and fixed in that run: the
+  dashboard showed the stale list, because it fetched before the unmount upload finished.
+  `useThumbnailSync` now invalidates the board lists after a successful upload.
 - Recorded what M3 had already shipped (2026-11-30, commits 17225f6 to 5f2be59), which these docs
   were missing: migration `3_…_m3_sharing_assets` (`board_members`, `board_share_links`,
   `assets`); sharing endpoints (members, share links, preview/join, shared-with-me) with the

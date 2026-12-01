@@ -23,8 +23,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 export default function ProfileSettings({ user }: { user: User }) {
   return (
-    <div className="flex max-w-xl flex-col gap-10">
-      <Tabs defaultValue="profile" className="flex w-full items-center gap-2 rounded-lg border bg-background p-1">
+    <div className="flex max-w-xl">
+      <Tabs defaultValue="profile" className="w-full space-y-6">
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="password">Password</TabsTrigger>
