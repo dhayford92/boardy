@@ -1,17 +1,20 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FieldGroup } from "@/components/ui/field";
 import InputField from "@/components/custom/common/input-field";
-import { changePassword, deleteAccount, updateProfile } from "@/lib/actions/profile";
+import { changePassword, deleteAccount, removeAvatar, updateProfile } from "@/lib/actions/profile";
+import { AVATAR_ACCEPT, uploadAvatar } from "@/lib/avatar";
 import { queryKeys } from "@/lib/constants/query-keys";
 import type { User } from "@/lib/models";
+import { initials } from "@/lib/utils";
 import {
   changePasswordFormSchema,
   profileSchema,
@@ -62,6 +65,7 @@ function ProfileForm({ user }: { user: User }) {
     <section>
       <h2 className="text-xl">Profile</h2>
       <p className="text-muted-foreground mt-1 text-sm">{user.email}</p>
+      <AvatarPicker user={user} />
       <form className="mt-4" onSubmit={form.handleSubmit((d) => mutation.mutate(d))}>
         <FieldGroup>
           <InputField control={form.control} name="full_name" label="Full name" disabled={mutation.isPending} />
@@ -71,6 +75,74 @@ function ProfileForm({ user }: { user: User }) {
         </FieldGroup>
       </form>
     </section>
+  );
+}
+
+function AvatarPicker({ user }: { user: User }) {
+  const queryClient = useQueryClient();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const onSaved = async (updated: User) => {
+    queryClient.setQueryData(queryKeys.profile.me(), updated);
+    // Member lists embed avatar URLs too.
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.profile.me() }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.workspaces.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.boards.all }),
+    ]);
+  };
+  const upload = useMutation({
+    mutationFn: uploadAvatar,
+    onSuccess: async (updated) => {
+      await onSaved(updated);
+      toast.success("Profile picture updated");
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : "Upload failed"),
+    onSettled: () => {
+      if (inputRef.current) inputRef.current.value = ""; // allow re-choosing the same file
+    },
+  });
+  const remove = useMutation({
+    mutationFn: removeAvatar,
+    onSuccess: async (result) => {
+      if (result.error !== null) {
+        toast.error(result.error);
+        return;
+      }
+      await onSaved(result.data);
+      toast.success("Profile picture removed");
+    },
+  });
+  const busy = upload.isPending || remove.isPending;
+
+  return (
+    <div className="mt-4 flex items-center gap-4">
+      <Avatar className="size-16">
+        {user.avatar_url && <AvatarImage src={user.avatar_url} alt="" />}
+        <AvatarFallback className="text-lg">{initials(user.full_name)}</AvatarFallback>
+      </Avatar>
+      <div className="flex gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => inputRef.current?.click()}>
+          {upload.isPending ? "Uploading..." : user.avatar_url ? "Change photo" : "Upload photo"}
+        </Button>
+        {user.avatar_url && (
+          <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => remove.mutate()}>
+            {remove.isPending ? "Removing..." : "Remove"}
+          </Button>
+        )}
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={AVATAR_ACCEPT}
+        className="hidden"
+        aria-label="Choose a profile picture"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) upload.mutate(file);
+        }}
+      />
+    </div>
   );
 }
 
