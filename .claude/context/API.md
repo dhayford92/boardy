@@ -112,6 +112,7 @@ Each comment carries `can_edit` / `can_delete` for the caller. Every change send
 |--------|------|-------------|---------|-------------------|
 | POST | `/core/api/v1/client/boards/{board_id}/assets` | editor (rate limit `CREATE_RESOURCE`) | `{content_type: png/jpeg/webp/gif, size_bytes ≤ ASSET_MAX_BYTES}` → 201 `{asset_id, upload_url, upload_headers, expires_in}` | `createAssetUpload` → `uploadImage` |
 | POST | `/core/api/v1/client/assets/{asset_id}/complete` | uploader + editor | `{width?, height?}`; HEAD + magic-byte check, mismatch deletes; idempotent | `completeAsset` → `uploadImage` |
+| POST | `/core/api/v1/client/boards/{board_id}/assets/copy` | editor (rate limit `CREATE_RESOURCE`) | `{asset_ids: [≤100]}` → `{assets: {old_id: new_id}}`; copies images from other boards onto this one for cross-board paste. Only images the caller may open are copied (ADR-024) | `copyAssets` → canvas paste |
 | GET | `/core/api/v1/client/assets/{asset_id}` | viewer of the board (else 404) | `{url, expires_in}` presigned GET | Next route `/assets/[assetId]` (302) → `<image>` layers |
 
 ## `/core`: realtime

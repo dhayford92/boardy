@@ -3,6 +3,37 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-024: Editing tools: clipboard, lock, groups, align/distribute, rotation (M5b)
+- **Date:** 2026-12-01
+- **Status:** accepted
+- **Decisions:**
+  - **Rotation** is an optional `rotation` (degrees, clockwise) on box layers. x/y/width/height
+    stay the unrotated box, turned around its centre. Hit tests rotate the point into the
+    layer's frame. Selection net, selection bounds, export bounds and align use the rotated
+    bounding box. Resizing a rotated layer happens in its own frame and re-centres, so the
+    opposite corner stays fixed (`resizeRotated`). Rotate handle above the box (Shift snaps to
+    15°), plus degrees / ±90° in the panel. Frames don't rotate (they hold layers by geometry),
+    and connectors attach to the unrotated box (good enough at the centre-to-centre angle).
+  - **Lock** is an optional `locked: true`. Locked layers can be selected (by click; the net
+    skips them) only to unlock. They don't move, resize, rotate, get edited, restyled or deleted.
+    The panel shows just Unlock.
+  - **Groups** are an optional `group_id` shared by the members (one level, no nesting).
+    Clicking a member selects the group. Move, copy, delete and align treat it as a unit.
+  - **Align / distribute** work on units (groups, or single unlocked box layers): 6 alignments
+    to the units' joint bounds, plus equal gaps across or down for 3+ units (outer units stay
+    put).
+  - **Clipboard:** document `copy` / `cut` / `paste` events (no permission prompts; work across
+    tabs and boards) carry a JSON payload under `application/x-boardy+json`, plus the layers'
+    words as text/plain. An in-memory copy is the fallback. Paste lands centred on the pointer,
+    with new ids, connectors re-linked inside the pasted set, group ids renewed, lock cleared.
+    Pasting another board's images first calls `POST /boards/{id}/assets/copy`, which copies
+    only images the caller may open (the ADR-020 rule) and returns old→new ids.
+  - Shortcuts: Ctrl/Cmd+C/X/V/D (D = duplicate, +24 px), Ctrl+G / Ctrl+Shift+G, Ctrl+Shift+L,
+    Ctrl+A, arrows nudge 1 px (Shift 10 px). Repeated nudges/rotations within 1 s are one undo
+    step.
+- **Consequences:** Like ADR-023, older clients ignore the new fields: they draw rotated layers
+  unrotated and let locked layers move. Everyone on a board should run the same build.
+
 ## ADR-023: Shape library, style fields and the properties panel (M5a)
 - **Date:** 2026-12-01
 - **Status:** accepted

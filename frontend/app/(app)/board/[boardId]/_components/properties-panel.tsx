@@ -123,7 +123,7 @@ export default function PropertiesPanel({ title, items, onChange, arrange, colla
           <ChevronRightIcon />
         </Button>
       </div>
-      <div className="flex-1 space-y-4 overflow-y-auto p-3 text-sm">
+      <div className="flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-3 text-sm">
         {arrange?.locked && (
           <p className="text-muted-foreground rounded-md bg-neutral-100 p-2 text-xs dark:bg-neutral-800">
             Locked. Unlock to move, resize, edit or restyle.
@@ -287,7 +287,7 @@ function Section({ label, children }: { label: string; children: React.ReactNode
 function Row({ label, stacked, children }: { label: string; stacked?: boolean; children: React.ReactNode }) {
   return (
     <div className={cn(stacked ? "space-y-1.5" : "flex items-center gap-2")}>
-      <span className={cn("text-muted-foreground text-xs", !stacked && "w-16 shrink-0")}>{label}</span>
+      <span className={cn("text-muted-foreground text-xs", !stacked && "w-14 shrink-0")}>{label}</span>
       {children}
     </div>
   );
@@ -479,7 +479,7 @@ function ArrangeSection({ a }: { a: Arrange }) {
               const v = Number(e.target.value);
               if (Number.isFinite(v)) a.onRotate!(v, false);
             }}
-            className="bg-background h-8 w-16 rounded-md border px-2 text-sm tabular-nums"
+            className="bg-background h-8 w-14 min-w-0 rounded-md border px-1.5 text-sm tabular-nums"
           />
           <span className="text-muted-foreground text-xs">°</span>
           <Button variant="ghost" size="icon" className="size-8" aria-label="Rotate 90° left" title="Rotate 90° left" onClick={() => a.onRotate!(-90, true)}>

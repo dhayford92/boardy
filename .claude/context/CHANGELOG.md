@@ -4,6 +4,22 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-01 (M5b: editing tools)
+- Copy / cut / paste through the system clipboard (across tabs and boards; paste at the
+  pointer), duplicate (Ctrl+D), select all, arrow-key nudge (Shift = 10 px) (ADR-024).
+- Lock / unlock (Ctrl+Shift+L), group / ungroup (Ctrl+G / Ctrl+Shift+G; clicking a member
+  selects the group), align (6 ways) and distribute (across/down) in the panel's Arrange
+  section.
+- Rotation: a rotate handle on the selection (Shift snaps to 15°), degrees and ±90° in the
+  panel. Rotated layers hit-test, resize, select, export and align correctly.
+- Backend: `POST /boards/{id}/assets/copy` for pasting images across boards (only images the
+  caller may open). Test added; suite 87 passed.
+- New module `lib/board/arrange.ts`; rotation geometry in `geometry.ts`.
+- Browser-verified: duplicate; rotate 30° (panel); lock blocks nudge + delete; unlock + Shift+→
+  moves 30 px; align top (2 items, one rotated); group, click one, both selected; drag moves
+  both; copy → paste at the pointer keeps the group; rotate handle → 90°; 12× undo restores
+  the board. Fixed in that run: the panel's rotation row overflowed horizontally.
+
 ## 2026-12-01 (M5a: shape library + properties panel)
 - One "Shapes" toolbar button (Rectangle/Ellipse merged) opens a library of 10 shapes:
   rectangle, ellipse, triangle, diamond, hexagon, star, parallelogram, cylinder, arrow, speech
