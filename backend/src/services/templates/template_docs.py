@@ -127,9 +127,17 @@ def build_state(layers: list[dict]) -> bytes:
     return doc.get_update()
 
 
+# Built-in layouts start at (0, 0); new boards open with the camera at the origin, where the
+# toolbar (left) and the board bar (top) would cover the first column and the frame titles.
+SYSTEM_ORIGIN = (120.0, 120.0)
+
+
 @cache
 def system_state(template_id: str) -> bytes:
-    return build_state(SYSTEM_BY_ID[template_id].layers)
+    dx, dy = SYSTEM_ORIGIN
+    layers = [{**layer, "x": layer["x"] + dx, "y": layer["y"] + dy} if "x" in layer else layer
+              for layer in SYSTEM_BY_ID[template_id].layers]
+    return build_state(layers)
 
 
 def strip_images(state: bytes) -> tuple[bytes, int, int]:

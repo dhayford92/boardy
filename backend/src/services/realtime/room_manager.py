@@ -220,7 +220,10 @@ class RoomManager:
         elif kind == YMessageType.AWARENESS:
             accepted = self._accept_awareness(room, conn, message)
             if accepted:
-                await _broadcast(room, yprotocol.encode_awareness(accepted), exclude=conn)
+                # Echo to the sender too, like the reference y-websocket server: the client's
+                # 15 s awareness renewal is then the keep-alive. Without it, y-websocket drops
+                # a socket that received nothing for 30 s, i.e. anyone alone on a board.
+                await _broadcast(room, yprotocol.encode_awareness(accepted))
         elif kind == yprotocol.MESSAGE_QUERY_AWARENESS and room.awareness:
             await conn.ws.send_bytes(yprotocol.encode_awareness(list(room.awareness.values())))
 

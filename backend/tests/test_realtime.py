@@ -287,3 +287,16 @@ def test_compaction_job_folds_orphaned_updates(client, outbox):
     rows, content = client.portal.call(scenario)  # run on the app's event loop / DB connection
     assert rows == 0
     assert content == {"k0": 0, "k1": 1, "k2": 2}
+
+
+def test_lone_client_gets_its_own_awareness_back(client, outbox):
+    """The echo is y-websocket's keep-alive: a client that hears nothing for 30 s reconnects."""
+    me = register(client, name="Solo Sam")
+    board_id = _board(client, me)
+    with _connect(client, me["headers"], board_id) as ws:
+        solo = YClient(ws).handshake()
+        solo.send_presence(77, 1, {"user": {"name": "Not me", "color": "#0f0"}, "cursor": None})
+        solo.receive_until(lambda m: m[0] == 1)
+        (entry,) = solo.awareness
+        assert entry.client_id == 77
+        assert json.loads(entry.state)["user"] == {"name": "Solo Sam", "color": "#0f0", "id": me["user"]["id"]}
