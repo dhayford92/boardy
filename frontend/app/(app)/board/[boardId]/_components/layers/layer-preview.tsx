@@ -2,9 +2,10 @@
 import { memo, useEffect, useRef } from "react";
 import { getStroke } from "perfect-freehand";
 import { useLayer } from "@/hooks/use-board-store";
-import { connectorEnds, contrastText, layerFontSize, svgPathFromStroke } from "@/lib/board/geometry";
+import { connectorEnds, svgPathFromStroke } from "@/lib/board/geometry";
+import { DEFAULT_RADIUS, alignOf, fontSizeOf, shapePaint, shapePath, textBox, textColorOf } from "@/lib/board/shapes";
 import type { BoardStore } from "@/lib/board/store";
-import { LayerType, isBox, type ConnectorLayer, type Layer } from "@/types/canvas";
+import { LayerType, isBox, type ConnectorLayer, type Layer, type ShapedLayer, type XYWH } from "@/types/canvas";
 
 interface LayerPreviewProps {
   id: string;
@@ -28,18 +29,9 @@ export const LayerPreview = memo(function LayerPreview({ id, store, outline, edi
 
   switch (layer.type) {
     case LayerType.Rectangle:
-      return <rect {...common} x={layer.x} y={layer.y} width={layer.width} height={layer.height} rx={6} fill={layer.fill} stroke="transparent" strokeWidth={1} />;
     case LayerType.Ellipse:
-      return (
-        <ellipse
-          {...common}
-          cx={layer.x + layer.width / 2}
-          cy={layer.y + layer.height / 2}
-          rx={layer.width / 2}
-          ry={layer.height / 2}
-          fill={layer.fill}
-        />
-      );
+    case LayerType.Shape:
+      return <ShapedShape layer={layer} editing={editing} common={common} onChange={(v) => onTextChange(id, v)} onEditEnd={onEditEnd} />;
     case LayerType.Path:
       return <PathShape layer={layer} {...common} />;
     case LayerType.Text:
@@ -176,6 +168,39 @@ function PathShape({ layer, ...rest }: { layer: Extract<Layer, { type: LayerType
   return <path {...rest} d={d} transform={`translate(${layer.x} ${layer.y})`} fill={layer.fill} />;
 }
 
+/** A rectangle, ellipse or library shape, with its optional label (ADR-023). */
+function ShapedShape({
+  layer,
+  editing,
+  common,
+  onChange,
+  onEditEnd,
+}: {
+  layer: ShapedLayer;
+  editing: boolean;
+  common: { onPointerDown: (e: React.PointerEvent) => void; style?: React.CSSProperties };
+  onChange: (value: string) => void;
+  onEditEnd: () => void;
+}) {
+  const paint = shapePaint(layer);
+  const { x, y, width, height } = layer;
+  const label = layer.text ?? "";
+  return (
+    <g onPointerDown={common.onPointerDown} style={common.style}>
+      {layer.type === LayerType.Rectangle ? (
+        <rect x={x} y={y} width={width} height={height} rx={Math.min(layer.radius ?? DEFAULT_RADIUS, width / 2, height / 2)} {...paint} />
+      ) : layer.type === LayerType.Ellipse ? (
+        <ellipse cx={x + width / 2} cy={y + height / 2} rx={width / 2} ry={height / 2} {...paint} />
+      ) : (
+        <path d={shapePath(layer.kind, layer)} {...paint} />
+      )}
+      {(label || editing) && (
+        <RichText box={textBox(layer)} layer={layer} value={label} editing={editing} ariaLabel="Shape text" onChange={onChange} onEditEnd={onEditEnd} />
+      )}
+    </g>
+  );
+}
+
 function TextShape({
   layer,
   editing,
@@ -189,13 +214,48 @@ function TextShape({
   onChange: (value: string) => void;
   onEditEnd: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
   const isNote = layer.type === LayerType.Note;
+  return (
+    <g onPointerDown={common.onPointerDown} style={common.style}>
+      {isNote && (
+        <rect x={layer.x} y={layer.y} width={layer.width} height={layer.height} rx={6} fill={layer.fill} style={{ filter: "drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.2))" }} />
+      )}
+      <RichText
+        box={layer}
+        layer={layer}
+        value={layer.value}
+        editing={editing}
+        ariaLabel={isNote ? "Sticky note text" : "Text"}
+        onChange={onChange}
+        onEditEnd={onEditEnd}
+      />
+    </g>
+  );
+}
 
-  // Keep the DOM in sync with remote edits, but never clobber the caret while we're typing.
+/** Editable, styled text in a box (notes, text, shape labels). Keeps the DOM in sync with remote
+ * edits but never clobbers the caret while the local user types. Rendered as text, never HTML. */
+function RichText({
+  box,
+  layer,
+  value,
+  editing,
+  ariaLabel,
+  onChange,
+  onEditEnd,
+}: {
+  box: XYWH;
+  layer: Layer & XYWH;
+  value: string;
+  editing: boolean;
+  ariaLabel: string;
+  onChange: (value: string) => void;
+  onEditEnd: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (ref.current && !editing && ref.current.innerText !== layer.value) ref.current.innerText = layer.value;
-  }, [layer.value, editing]);
+    if (ref.current && !editing && ref.current.innerText !== value) ref.current.innerText = value;
+  }, [value, editing]);
   useEffect(() => {
     if (editing && ref.current) {
       ref.current.focus();
@@ -203,14 +263,15 @@ function TextShape({
       document.getSelection()?.collapseToEnd();
     }
   }, [editing]);
-
+  const align = alignOf(layer);
+  const bold = "bold" in layer && layer.bold;
+  const italic = "italic" in layer && layer.italic;
   return (
-    <foreignObject {...common} x={layer.x} y={layer.y} width={layer.width} height={layer.height}
-      style={{ ...common.style, background: isNote ? layer.fill : "transparent", borderRadius: isNote ? 6 : 0, boxShadow: isNote ? "0 1px 3px rgb(0 0 0 / 0.2)" : undefined }}>
+    <foreignObject x={box.x} y={box.y} width={Math.max(1, box.width)} height={Math.max(1, box.height)}>
       <div
         ref={ref}
         role="textbox"
-        aria-label={isNote ? "Sticky note text" : "Text"}
+        aria-label={ariaLabel}
         contentEditable={editing}
         suppressContentEditableWarning
         onInput={(e) => onChange(e.currentTarget.innerText)}
@@ -221,10 +282,13 @@ function TextShape({
             onEditEnd();
           }
         }}
-        className="flex h-full w-full items-center justify-center p-2 text-center outline-none"
+        className="flex h-full w-full flex-col justify-center p-2 outline-none"
         style={{
-          fontSize: layerFontSize(layer.width, layer.height, isNote),
-          color: isNote ? contrastText(layer.fill) : layer.fill,
+          fontSize: fontSizeOf(layer),
+          fontWeight: bold ? 700 : 400,
+          fontStyle: italic ? "italic" : "normal",
+          textAlign: align,
+          color: textColorOf(layer),
           cursor: editing ? "text" : "default",
           whiteSpace: "pre-wrap",
           overflowWrap: "anywhere",
