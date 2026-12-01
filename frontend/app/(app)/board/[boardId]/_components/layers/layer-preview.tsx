@@ -2,7 +2,7 @@
 import { memo, useEffect, useRef } from "react";
 import { getStroke } from "perfect-freehand";
 import { useLayer } from "@/hooks/use-board-store";
-import { connectorEnds, contrastText, svgPathFromStroke } from "@/lib/board/geometry";
+import { connectorEnds, contrastText, layerFontSize, svgPathFromStroke } from "@/lib/board/geometry";
 import type { BoardStore } from "@/lib/board/store";
 import { LayerType, isBox, type ConnectorLayer, type Layer } from "@/types/canvas";
 
@@ -176,10 +176,6 @@ function PathShape({ layer, ...rest }: { layer: Extract<Layer, { type: LayerType
   return <path {...rest} d={d} transform={`translate(${layer.x} ${layer.y})`} fill={layer.fill} />;
 }
 
-function fontSize(width: number, height: number, isNote: boolean): number {
-  return Math.min(96, height * (isNote ? 0.15 : 0.5), width * (isNote ? 0.15 : 0.5));
-}
-
 function TextShape({
   layer,
   editing,
@@ -227,7 +223,7 @@ function TextShape({
         }}
         className="flex h-full w-full items-center justify-center p-2 text-center outline-none"
         style={{
-          fontSize: fontSize(layer.width, layer.height, isNote),
+          fontSize: layerFontSize(layer.width, layer.height, isNote),
           color: isNote ? contrastText(layer.fill) : layer.fill,
           cursor: editing ? "text" : "default",
           whiteSpace: "pre-wrap",

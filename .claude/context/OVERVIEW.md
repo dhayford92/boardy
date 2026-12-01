@@ -9,8 +9,9 @@ as Miro, with its own name and look. Teams organise boards in workspaces and co-
 infinite canvas with live cursors. The most important property is real-time co-editing that
 never loses work.
 
-**Current state (2026-11-30):** M2 done (in review): realtime collaborative canvas.
-M1 (below) done. Self-hosted with `docker compose up`:
+**Current state (2026-12-01):** M3 built (v0.2 scope): connectors, frames, images, board
+sharing (members + links), preview thumbnails. Thumbnail tests haven't been run yet. M2 (realtime
+canvas) and M1 (below) done. Self-hosted with `docker compose up`:
 accounts (email + optional GitHub/Google), workspaces with members/invites/roles, boards
 (create, rename, duplicate, delete, search, favourites, private/workspace visibility). Boards
 are live: shapes, notes, text, pen, undo/redo, cursors, saved to Postgres. Design:
@@ -27,7 +28,7 @@ are live: shapes, notes, text, pen, undo/redo, cursors, saved to Postgres. Desig
 2. Create a workspace, or join one by accepting an emailed invite.
 3. Board lifecycle: create, rename, favourite, search, delete.
 4. Real-time co-editing of the canvas, with presence.
-5. Sharing a board with roles or links (M3).
+5. Sharing a board with roles or links; guests see it under "Shared with me".
 6. Comments, templates, export (M4).
 
 ## Out of scope (for now)
@@ -35,4 +36,4 @@ are live: shapes, notes, text, pen, undo/redo, cursors, saved to Postgres. Desig
   console.
 - More than one realtime backend process.
 
-_Last updated: 2026-11-30_
+_Last updated: 2026-12-01_

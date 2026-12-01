@@ -59,6 +59,31 @@
 | DELETE | `/core/api/v1/client/boards/{board_id}` | creator / workspace admin | soft delete | `deleteBoard` → board-actions |
 | POST | `/core/api/v1/client/boards/{board_id}/duplicate` | viewer + workspace member | copy (title + " (copy)") | `duplicateBoard` → board-actions |
 | POST / DELETE | `/core/api/v1/client/boards/{board_id}/favorite` | viewer | idempotent | `setFavorite` → board-card |
+| GET | `/core/api/v1/client/boards/shared-with-me?page&limit` | verified | boards I'm a board member of outside my workspaces | `listSharedWithMe` → /shared |
+| POST | `/core/api/v1/client/boards/{board_id}/thumbnail` | editor (rate limit `THUMBNAIL_UPLOAD` 10/min) | 201 `{thumbnail_id, upload_url, upload_headers, expires_in, max_bytes}`; presigned PUT, `image/png` only | `createThumbnailUpload` → `useThumbnailSync` |
+| POST | `/core/api/v1/client/boards/{board_id}/thumbnail/complete` | editor | `{thumbnail_id}` → `{thumbnail_url}`; HEAD + size (`THUMBNAIL_MAX_BYTES`) + PNG magic check; 400 `INVALID_INPUT` (not uploaded) / `ASSET_TOO_LARGE` / `ASSET_TYPE_NOT_ALLOWED` (object deleted); replaces and deletes the previous preview; idempotent | `completeThumbnail` → `useThumbnailSync` |
+
+Every board row (`BoardTableSchema`) has `thumbnail_url`: a presigned GET valid for
+`ASSET_READ_URL_SECONDS`, or null before the first preview.
+
+## `/core`: sharing
+| Method | Path | Auth / role | Purpose | Consumed by (web) |
+|--------|------|-------------|---------|-------------------|
+| GET | `/core/api/v1/client/boards/{board_id}/members` | viewer | people with explicit board access (paginated) | `listBoardMembers` → share-dialog |
+| PATCH | `/core/api/v1/client/boards/{board_id}/members/{user_id}` | editor | change a member's board role | `updateBoardMember` → share-dialog |
+| DELETE | `/core/api/v1/client/boards/{board_id}/members/{user_id}` | editor, or yourself (leave) | remove a member | `removeBoardMember` → share-dialog |
+| GET | `/core/api/v1/client/boards/{board_id}/share-links` | editor | active links | `listShareLinks` → share-dialog |
+| POST | `/core/api/v1/client/boards/{board_id}/share-links` | editor (rate limit `CREATE_RESOURCE`) | `{role, expires_in_days?: 1–365}` → 201; `url` is returned only here | `createShareLink` → share-dialog |
+| DELETE | `/core/api/v1/client/boards/{board_id}/share-links/{link_id}` | editor | revoke | `revokeShareLink` → share-dialog |
+| GET | `/core/api/v1/client/share-links/{token}` | verified (rate limit `OTP_VERIFICATION`) | preview a link before joining | `previewShareLink` → /share/[token] |
+| POST | `/core/api/v1/client/share-links/{token}/join` | verified (rate limit `OTP_VERIFICATION`) | gain the link's role → `BoardDetailSchema` | `joinShareLink` → /share/[token] |
+
+## `/core`: assets
+| Method | Path | Auth / role | Purpose | Consumed by (web) |
+|--------|------|-------------|---------|-------------------|
+| POST | `/core/api/v1/client/boards/{board_id}/assets` | editor (rate limit `CREATE_RESOURCE`) | `{content_type: png/jpeg/webp/gif, size_bytes ≤ ASSET_MAX_BYTES}` → 201 `{asset_id, upload_url, upload_headers, expires_in}` | `createAssetUpload` → `uploadImage` |
+| POST | `/core/api/v1/client/assets/{asset_id}/complete` | uploader + editor | `{width?, height?}`; HEAD + magic-byte check, mismatch deletes; idempotent | `completeAsset` → `uploadImage` |
+| GET | `/core/api/v1/client/assets/{asset_id}` | viewer of the board (else 404) | `{url, expires_in}` presigned GET | Next route `/assets/[assetId]` (302) → `<image>` layers |
 
 ## `/core`: realtime
 | Method | Path | Auth / role | Purpose | Consumed by (web) |

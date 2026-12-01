@@ -91,6 +91,37 @@ class StorageService:
             return obj["Body"].read()
         return await asyncio.to_thread(_read)
 
+    async def copy(self, source_key: str, dest_key: str) -> bool:
+        """Server-side copy inside the bucket. Returns False (logged) instead of raising."""
+        try:
+            await asyncio.to_thread(self._internal.copy_object, Bucket=self.bucket, Key=dest_key,
+                                    CopySource={"Bucket": self.bucket, "Key": source_key})
+            return True
+        except ClientError as e:
+            logger.warning("Storage copy %s -> %s failed: %s", source_key, dest_key, e)
+            return False
+
+    async def delete_prefix(self, prefix: str) -> int:
+        """Delete every object under `prefix` (must end with "/"). Catches abandoned uploads that
+        no row points to. Returns how many objects were deleted; never raises."""
+        if not prefix.endswith("/"):
+            raise ValueError("prefix must end with '/'")
+
+        def _delete() -> int:
+            deleted = 0
+            for page in self._internal.get_paginator("list_objects_v2").paginate(
+                    Bucket=self.bucket, Prefix=prefix):
+                keys = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+                if keys:  # at most 1000 per page, which is also delete_objects' limit
+                    self._internal.delete_objects(Bucket=self.bucket, Delete={"Objects": keys})
+                    deleted += len(keys)
+            return deleted
+        try:
+            return await asyncio.to_thread(_delete)
+        except ClientError as e:
+            logger.warning("Storage prefix delete failed for %s: %s", prefix, e)
+            return 0
+
     async def delete(self, key: str) -> None:
         try:
             await asyncio.to_thread(self._internal.delete_object, Bucket=self.bucket, Key=key)

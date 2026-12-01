@@ -106,6 +106,7 @@ class Settings(BaseSettings):
     ASSET_MAX_BYTES: int = Field(default=10 * 1024 * 1024)
     ASSET_UPLOAD_URL_SECONDS: int = Field(default=300)
     ASSET_READ_URL_SECONDS: int = Field(default=300)
+    THUMBNAIL_MAX_BYTES: int = Field(default=1024 * 1024)  # board preview PNG
 
     # ── Rate limiting ────────────────────────────────────────────────────────
     RATE_LIMIT_ENABLED: bool = Field(default=True)

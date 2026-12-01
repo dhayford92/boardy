@@ -10,6 +10,7 @@ from fastapi import HTTPException, Request, status
 from tortoise.expressions import Q
 from tortoise.transactions import in_transaction
 
+from src.apps.core.controllers.thumbnail_controller import ThumbnailController, thumbnail_url
 from src.apps.core.models.board_favorite_model import BoardFavoriteModel
 from src.apps.core.models.board_model import BoardModel
 from src.apps.core.models.core_enum import BoardRole, BoardVisibility, WorkspaceRole
@@ -35,7 +36,7 @@ logger = logging.getLogger(__name__)
 def _row(board: BoardModel, role: BoardRole, is_favorite: bool) -> dict:
     return {
         "id": board.id, "workspace_id": board.workspace_id, "title": board.title,
-        "visibility": board.visibility, "thumbnail_url": None,
+        "visibility": board.visibility, "thumbnail_url": thumbnail_url(board.thumbnail_key),
         "author": BoardAuthorSchema(id=board.created_by.id, full_name=board.created_by.full_name),
         "is_favorite": is_favorite, "role": role,
         "created_at": board.created_at, "updated_at": board.updated_at,
@@ -175,6 +176,7 @@ class BoardController:
             await ActivityService.log(auth.user_id, ActivityAction.CREATE, "board", copy.id,
                                       copy.title, metadata={"duplicated_from": str(board.id)},
                                       request=request)
+        await ThumbnailController.copy_for_duplicate(board, copy)  # storage call: outside the tx
         return await _detail(copy, BoardRole.EDITOR, auth.user_id)
 
     @staticmethod

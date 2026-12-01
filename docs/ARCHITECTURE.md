@@ -235,7 +235,8 @@ is the minimum effective board role (§2) or workspace role.
 | POST | `/core/api/v1/client/share-links/{token}/join` | client | become a board member |
 | POST | `/core/api/v1/client/boards/{board_id}/realtime-ticket` | viewer (rate limit `REALTIME_TICKET`) | `{ticket, expires_in, role}` |
 | WS | `/core/api/v1/client/boards/{board_id}/ws?ticket=` | ticket | Yjs sync + awareness + `comments.changed` events |
-| POST | `/core/api/v1/client/boards/{board_id}/thumbnail` | editor | presigned PUT for the board preview PNG |
+| POST | `/core/api/v1/client/boards/{board_id}/thumbnail` | editor (rate limit `THUMBNAIL_UPLOAD`) | presigned PUT for the board preview PNG (fresh key per upload) |
+| POST | `/core/api/v1/client/boards/{board_id}/thumbnail/complete` | editor | verify the PNG, make it the preview, delete the previous one (ADR-015) |
 | POST | `/core/api/v1/client/boards/{board_id}/save-as-template` | editor | copy into a workspace template |
 | GET | `/core/api/v1/client/templates?workspace_id` | member | system + workspace templates |
 

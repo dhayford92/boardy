@@ -4,6 +4,7 @@ import { getStroke } from "perfect-freehand";
 import { EyeIcon, LoaderIcon, WifiOffIcon } from "lucide-react";
 import { useBoardConnection } from "@/hooks/use-board-connection";
 import { useLayerIds, useLayers, usePeers, useUndoState } from "@/hooks/use-board-store";
+import { useThumbnailSync } from "@/hooks/use-thumbnail-sync";
 import { useProfile } from "@/hooks/use-workspaces";
 import {
   PALETTE,
@@ -55,6 +56,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   const { data: me } = useProfile();
   const myColor = me ? colorForUser(me.id) : "#2563eb";
   const readOnly = role !== null && role !== "editor";
+  useThumbnailSync(board.id, doc, store, role === "editor" && synced);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const [canvasState, setCanvasState] = useState<CanvasState>({ mode: CanvasMode.None });

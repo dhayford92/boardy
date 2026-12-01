@@ -16,7 +16,7 @@ export function initials(name: string): string {
 
 const PLACEHOLDER_COUNT = 10;
 
-/** Stable placeholder art per board until real thumbnails land (M3). */
+/** Stable placeholder art for boards without a preview thumbnail yet. */
 export function boardPlaceholder(boardId: string): string {
   let hash = 0;
   for (const ch of boardId) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;

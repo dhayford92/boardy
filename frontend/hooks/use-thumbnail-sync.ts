@@ -1,0 +1,53 @@
+"use client";
+/**
+ * Keeps a board's preview fresh while an editor works on it (ADR-015).
+ *
+ * Only this client's own changes (`transaction.local`: edits and undo/redo, never the initial
+ * sync or a peer's edits) mark the preview dirty, so viewers and idle tabs never upload and
+ * each co-editor only publishes after doing something. A dirty preview is uploaded at most
+ * once per interval, when the tab is hidden, and when the board view unmounts.
+ */
+import { useEffect } from "react";
+import type * as Y from "yjs";
+import type { BoardStore } from "@/lib/board/store";
+import { publishThumbnail } from "@/lib/board/thumbnail";
+
+const INTERVAL_MS = 60_000;
+
+export function useThumbnailSync(boardId: string, doc: Y.Doc, store: BoardStore, enabled: boolean): void {
+  useEffect(() => {
+    if (!enabled) return;
+    let dirty = false;
+    let running = false;
+
+    const onTransaction = (tr: Y.Transaction) => {
+      if (tr.local && tr.changed.size > 0) dirty = true;
+    };
+    const flush = () => {
+      if (!dirty || running) return;
+      dirty = false;
+      running = true;
+      publishThumbnail(boardId, store.order, store.layers)
+        .catch((err: unknown) => {
+          dirty = true; // try again on the next tick
+          console.warn("[boardy] thumbnail upload failed", err);
+        })
+        .finally(() => {
+          running = false;
+        });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+
+    doc.on("afterTransaction", onTransaction);
+    document.addEventListener("visibilitychange", onVisibility);
+    const timer = setInterval(flush, INTERVAL_MS);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      doc.off("afterTransaction", onTransaction);
+      flush(); // leaving the board: the promise outlives the component
+    };
+  }, [boardId, doc, store, enabled]);
+}

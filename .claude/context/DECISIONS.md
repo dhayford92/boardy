@@ -3,6 +3,41 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-015: M3 canvas objects, sharing, storage and thumbnails
+- **Date:** 2026-12-01
+- **Status:** accepted
+- **Decisions:**
+  - **New layer types:** `frame` (box + `title`), `image` (`asset_id`, never a URL: read URLs
+    expire), `connector` (`from_id`/`to_id`, no geometry of its own). Connectors are drawn
+    between their endpoints' current bounds, so they follow moves without extra writes. A
+    connector whose endpoint is gone draws nothing.
+  - **Frames carry their contents:** layers fully inside a frame when a drag *starts* move with
+    it. Membership is computed, not stored, so there's nothing to keep in sync.
+  - **Sharing:** explicit `board_members` rows (guests, or raised roles) plus `board_share_links`
+    (stored as a token hash, URL shown once, optional expiry 1–365 days, revocable). Joining a
+    link grants its role. Board-only guests can't duplicate a board (copying it out of the
+    workspace).
+  - **Storage:** private bucket. Browsers upload directly with presigned PUT URLs; the API then
+    verifies size and magic bytes (not the declared type) and deletes mismatches. Reads use
+    short-lived presigned GETs: `<image href="/assets/{id}">` hits a Next route that resolves
+    the asset with the user's token and redirects. Keys are `{board_id}/…`, so a board purge
+    deletes the whole prefix, including uploads nobody completed.
+  - **Thumbnails are rendered in the browser**, not on the server: the editor's client already
+    has the document and fonts, and the server would need a headless renderer. The client
+    redraws layers into a standalone SVG string (not a clone of the live DOM, which carries
+    Tailwind classes and foreignObject text that don't survive rasterising), inlines images as
+    data URLs, and rasterises to a 640×480 PNG (half size if over `THUMBNAIL_MAX_BYTES`).
+    It uploads at most once a minute, on tab hide and on leaving the board, and only after
+    *local* edits (`transaction.local`), so viewers and idle tabs never upload.
+  - Each thumbnail upload gets a fresh key (`{board_id}/thumbnails/{uuid}.png`). `complete`
+    verifies it, then swaps `boards.thumbnail_key` under a row lock and deletes the old
+    object, so the key only ever names a verified PNG. List and detail responses carry a
+    presigned `thumbnail_url` (pure signing, no network); the card falls back to the
+    placeholder if the URL has expired. Duplicating a board copies the preview server-side.
+- **Consequences:** A board's preview is only as fresh as its last editor's session. Boards
+  that nobody has edited since M3 keep the placeholder. Text in previews is wrapped by an
+  estimated character width, so it can differ slightly from the canvas.
+
 ## ADR-014: Canvas client design (M2b)
 - **Date:** 2026-11-30
 - **Status:** accepted

@@ -11,6 +11,7 @@ from tortoise.transactions import in_transaction
 
 from configs.settings import settings
 from src.apps.core.controllers.board_controller import BoardController
+from src.apps.core.controllers.thumbnail_controller import thumbnail_url
 from src.apps.core.models.board_favorite_model import BoardFavoriteModel
 from src.apps.core.models.board_member_model import BoardMemberModel
 from src.apps.core.models.board_model import BoardModel
@@ -190,7 +191,8 @@ class SharingController:
         favorites = set(await BoardFavoriteModel.filter(user_id=auth.user_id, board_id__in=ids)
                         .values_list("board_id", flat=True)) if ids else set()
         data = [BoardTableSchema(id=b.id, workspace_id=b.workspace_id, title=b.title,
-                                 visibility=b.visibility, author={"id": b.created_by.id,
+                                 visibility=b.visibility,
+                                 thumbnail_url=thumbnail_url(b.thumbnail_key), author={"id": b.created_by.id,
                                                                   "full_name": b.created_by.full_name},
                                  is_favorite=b.id in favorites, role=roles[b.id],
                                  created_at=b.created_at, updated_at=b.updated_at) for b in boards]

@@ -70,11 +70,43 @@ Domain models extend `TimestampedModel` (`src/libs/base_model.py`): `id` UUID PK
 | created_by_id | FK users (RESTRICT) | related_name `created_boards` |
 | title | varchar(120) | |
 | visibility | varchar(20) `BoardVisibility` | `workspace` / `private` |
-| thumbnail_key | varchar(255)? | M3 |
+| thumbnail_key | varchar(255)? | storage key of the verified preview PNG (`{board_id}/thumbnails/{uuid}.png`); null until the first one (ADR-015) |
 
 **Indexes:** (workspace_id, deleted_at); `idx_boards_title_trgm` GIN
 `(UPPER(CAST(title AS VARCHAR)) gin_trgm_ops)`. The expression matches Tortoise's
 `title__icontains` SQL exactly, and EXPLAIN shows a Bitmap Index Scan.
+
+### `board_members` (`BoardMemberModel`, M3)
+| Column | Type | Notes |
+|--------|------|-------|
+| board_id | FK boards (CASCADE) | related_name `members` |
+| user_id | FK users (CASCADE) | related_name `board_memberships` |
+| added_by_id | FK users? (SET NULL) | |
+| role | varchar(20) `BoardRole` | default `viewer` |
+
+**Indexes:** unique (board_id, user_id); (user_id).
+
+### `board_share_links` (`BoardShareLinkModel`, M3)
+| Column | Type | Notes |
+|--------|------|-------|
+| board_id | FK boards (CASCADE) | |
+| created_by_id | FK users (CASCADE) | |
+| token_hash | varchar(64) | unique; hash of the URL token (the URL is shown once) |
+| role | varchar(20) `BoardRole` | default `viewer` |
+| expires_at / revoked_at | timestamptz? | null expiry = never |
+
+### `assets` (`AssetModel`, M3)
+| Column | Type | Notes |
+|--------|------|-------|
+| board_id | FK boards (CASCADE) | |
+| uploaded_by_id | FK users (CASCADE) | |
+| storage_key | varchar(255) | unique; `{board_id}/{asset_id}.{ext}`, never the user's filename |
+| content_type | varchar(50) | png / jpeg / webp / gif |
+| size_bytes | int | verified from storage on complete |
+| width / height | int? | |
+| status | varchar(20) `AssetStatus` | `pending` → `ready`; pending older than 24 h is purged |
+
+**Indexes:** (board_id, status). Migration `3_20261130172111_m3_sharing_assets.py`.
 
 ### `board_favorites` (`BoardFavoriteModel`)
 | Column | Type | Notes |
@@ -121,8 +153,9 @@ Incremental Yjs updates since the snapshot. Order is irrelevant (CRDT merge is c
 ## Enums
 - `UserType`: `client` · `AccountStatus`: `active`, `blocked` · `OAuthProvider`: `github`, `google`
 - `ActivityAction`: `create`, `update`, `delete`, `share`, `revoke`, `login`
-- `WorkspaceRole`: `owner`, `admin`, `member` · `BoardRole` (computed, not stored in M1):
-  `editor`, `commenter`, `viewer` · `BoardVisibility`: `workspace`, `private`
+- `WorkspaceRole`: `owner`, `admin`, `member` · `BoardRole` (stored on `board_members` and
+  share links since M3; otherwise computed): `editor`, `commenter`, `viewer` ·
+  `BoardVisibility`: `workspace`, `private` · `AssetStatus`: `pending`, `ready`
 
 ## Legacy (frontend/convex, removed in M1b)
 `boards`, `userFavorites` (Convex). See git history before M1b.

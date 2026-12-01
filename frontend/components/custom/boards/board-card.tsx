@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
@@ -32,14 +33,23 @@ export default function BoardCard({ board, currentUserId, canManage, canDuplicat
     },
   });
 
+  // An expired or missing preview falls back to the placeholder until the list hands out a new URL.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const thumbnail = board.thumbnail_url && board.thumbnail_url !== failedUrl ? board.thumbnail_url : null;
+
   const author = board.author.id === currentUserId ? "You" : board.author.full_name;
   const created = formatDistanceToNow(new Date(board.created_at), { addSuffix: true });
 
   return (
     <Link href={`/board/${board.id}`} className="group focus-visible:ring-ring rounded-lg outline-none focus-visible:ring-2">
       <div className="flex aspect-[100/127] flex-col overflow-hidden rounded-lg border">
-        <div className="relative flex-1 bg-amber-50">
-          <Image src={board.thumbnail_url ?? boardPlaceholder(board.id)} alt="" fill className="object-contain p-6" />
+        <div className={cn("relative flex-1", thumbnail ? "bg-neutral-100" : "bg-amber-50")}>
+          {thumbnail ? (
+            // Presigned storage URL: unoptimized (no remotePatterns, and it changes on every fetch).
+            <Image src={thumbnail} alt="" fill unoptimized className="object-contain" onError={() => setFailedUrl(thumbnail)} />
+          ) : (
+            <Image src={boardPlaceholder(board.id)} alt="" fill className="object-contain p-6" />
+          )}
           <div className="absolute inset-0 bg-black opacity-0 transition-opacity group-hover:opacity-40" />
           <BoardActions board={board} canManage={canManage} canDuplicate={canDuplicate} canRename={canRename} side="right">
             <button

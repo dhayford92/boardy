@@ -39,7 +39,7 @@ class BoardTableSchema(BaseSchema):
     workspace_id: UUID
     title: str
     visibility: BoardVisibility
-    thumbnail_url: str | None = None  # M3
+    thumbnail_url: str | None = None  # short-lived presigned GET; null until first preview
     author: BoardAuthorSchema
     is_favorite: bool
     role: BoardRole  # the caller's effective role
@@ -54,3 +54,21 @@ class BoardDetailSchema(BoardTableSchema):
 
 class BoardListSchema(PaginatedResponse[BoardTableSchema]):
     pass
+
+
+# ── Thumbnails ───────────────────────────────────────────────────────────────
+
+class CompleteThumbnailSchema(BaseModel):
+    thumbnail_id: UUID
+
+
+class ThumbnailUploadSchema(BaseSchema):
+    thumbnail_id: UUID
+    upload_url: str  # presigned PUT, PNG only
+    upload_headers: dict[str, str]
+    expires_in: int
+    max_bytes: int
+
+
+class ThumbnailSchema(BaseSchema):
+    thumbnail_url: str

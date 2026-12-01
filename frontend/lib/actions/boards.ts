@@ -1,6 +1,6 @@
 "use server";
 import apiFetch from "@/hooks/apiFetch";
-import { API_URLS } from "@/lib/constants/api-urls";
+import { API_URLS, buildUrl } from "@/lib/constants/api-urls";
 import type { Board, BoardDetail, BoardVisibility } from "@/lib/models";
 import { toPaginated } from "./pagination";
 import { run } from "./types";
@@ -62,6 +62,35 @@ export async function setFavorite(id: string, favorite: boolean) {
     apiFetch<{ message: string }>({
       method: favorite ? "POST" : "DELETE",
       url: API_URLS.CORE.BOARDS.FAVORITE(id),
+      autoAuth: true,
+    }),
+  );
+}
+
+export interface ThumbnailUpload {
+  thumbnail_id: string;
+  upload_url: string; // presigned PUT straight to object storage, PNG only
+  upload_headers: Record<string, string>;
+  expires_in: number;
+  max_bytes: number;
+}
+
+export async function createThumbnailUpload(boardId: string) {
+  return run(() =>
+    apiFetch<ThumbnailUpload>({
+      method: "POST",
+      url: buildUrl(`/client/boards/${encodeURIComponent(boardId)}/thumbnail`, "core"),
+      autoAuth: true,
+    }),
+  );
+}
+
+export async function completeThumbnail(boardId: string, thumbnailId: string) {
+  return run(() =>
+    apiFetch<{ thumbnail_url: string }>({
+      method: "POST",
+      url: buildUrl(`/client/boards/${encodeURIComponent(boardId)}/thumbnail/complete`, "core"),
+      data: { thumbnail_id: thumbnailId },
       autoAuth: true,
     }),
   );

@@ -4,6 +4,27 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-01 (M3: thumbnails, and the M3 record)
+- Board preview thumbnails (ADR-015). `POST …/boards/{id}/thumbnail` (presigned PUT, rate limit
+  `THUMBNAIL_UPLOAD` 10/min) and `POST …/boards/{id}/thumbnail/complete` (size + PNG magic
+  check, row-locked swap, old object deleted). Board rows (workspace list, detail,
+  shared-with-me) now return a presigned `thumbnail_url`. Duplicate copies the preview. New
+  setting `THUMBNAIL_MAX_BYTES` (1 MiB).
+- Storage: `copy()` and `delete_prefix()`. The board purge now deletes the whole
+  `{board_id}/` prefix (assets, thumbnails, abandoned uploads) instead of only asset rows' keys.
+- Frontend: `lib/board/thumbnail.ts` (layers → SVG → 640×480 PNG; images inlined) and the
+  `useThumbnailSync` hook (editors only, after local edits: at most once a minute, on tab
+  hide, and on leaving the board). The board card shows the preview, with the placeholder as
+  fallback. `layerFontSize` moved to `geometry.ts` (shared by the canvas and thumbnails).
+- Tests: `tests/test_thumbnails.py` (5 tests). **Not run yet:** Docker was down. Ruff, tsc and
+  eslint are clean.
+- Recorded what M3 had already shipped (2026-11-30, commits 17225f6 to 5f2be59), which these docs
+  were missing: migration `3_…_m3_sharing_assets` (`board_members`, `board_share_links`,
+  `assets`); sharing endpoints (members, share links, preview/join, shared-with-me) with the
+  share dialog and the `/share/[token]` and `/shared` pages; image assets (presigned
+  upload, verify, `/assets/[assetId]` redirect route); canvas frames (carry their contents),
+  images and connectors; double-click on frame titles.
+
 ## 2026-11-30 (M2b: realtime canvas)
 - `useBoardConnection`: Y.Doc + y-websocket 3.1 (`shouldReconnect` off, fresh ticket per
   connect, backoff to 10 s, permanent stop on 4403/4404/4413/4429, `disableBc`), BoardStore,

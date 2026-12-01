@@ -64,10 +64,10 @@ class RealtimeScheduler:
         try:
             board_ids = await BoardModel.filter(doomed).values_list("id", flat=True)
             # Storage objects first: the FK cascade only removes rows, not files in the bucket.
-            keys = await AssetModel.filter(board_id__in=board_ids).values_list("storage_key", flat=True) \
-                if board_ids else []
-            for key in keys:
-                await storage_service.delete(key)
+            # Every object of a board lives under `{board_id}/` (assets, thumbnails, and
+            # uploads that were never completed), so one prefix delete covers them all.
+            for board_id in board_ids:
+                await storage_service.delete_prefix(f"{board_id}/")
             boards = await BoardModel.filter(id__in=board_ids).delete() if board_ids else 0
             workspaces = await WorkspaceModel.filter(deleted_at__lt=cutoff).delete()
             if boards or workspaces:

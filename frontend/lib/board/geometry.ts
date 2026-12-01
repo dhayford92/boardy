@@ -155,3 +155,8 @@ export function hitFrameTitle(order: string[], layers: Map<string, Layer>, p: Po
   }
   return undefined;
 }
+
+/** Font size for text and sticky notes: scales with the box, capped. Shared with thumbnails. */
+export function layerFontSize(width: number, height: number, isNote: boolean): number {
+  return Math.min(96, height * (isNote ? 0.15 : 0.5), width * (isNote ? 0.15 : 0.5));
+}
