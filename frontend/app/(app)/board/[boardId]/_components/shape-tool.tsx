@@ -1,20 +1,37 @@
 "use client";
-/** One toolbar button for all basic shapes: opens a menu, then inserts the chosen shape.
- * The button shows the last shape picked. */
+/** One toolbar button for every shape (ADR-023): opens the shape library, then inserts the
+ * chosen shape. The button shows the last shape picked. Previews use the real shape geometry. */
 import { useState } from "react";
-import { CircleIcon, SquareIcon, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Hint } from "@/components/ui/hint";
+import { SHAPE_LIBRARY, shapePath } from "@/lib/board/shapes";
 import { cn } from "@/lib/utils";
-import { CanvasMode, LayerType, type CanvasState } from "@/types/canvas";
+import { CanvasMode, LayerType, ShapeKind, type CanvasState } from "@/types/canvas";
 
-type ShapeType = LayerType.Rectangle | LayerType.Ellipse;
+type Choice = { key: string; label: string; layerType: LayerType.Rectangle | LayerType.Ellipse | LayerType.Shape; kind?: ShapeKind };
 
-const SHAPES: { type: ShapeType; label: string; icon: LucideIcon }[] = [
-  { type: LayerType.Rectangle, label: "Rectangle", icon: SquareIcon },
-  { type: LayerType.Ellipse, label: "Ellipse", icon: CircleIcon },
+const CHOICES: Choice[] = [
+  { key: "rectangle", label: "Rectangle", layerType: LayerType.Rectangle },
+  { key: "ellipse", label: "Ellipse", layerType: LayerType.Ellipse },
+  ...SHAPE_LIBRARY.map((s) => ({ key: s.kind, label: s.label, layerType: LayerType.Shape as const, kind: s.kind })),
 ];
+
+function Preview({ choice, size = 18 }: { choice: Choice; size?: number }) {
+  const box = { x: 1.5, y: 1.5, width: size - 3, height: size - 3 };
+  const common = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round" as const };
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden className="shrink-0">
+      {choice.layerType === LayerType.Rectangle ? (
+        <rect {...box} rx={2.5} {...common} />
+      ) : choice.layerType === LayerType.Ellipse ? (
+        <ellipse cx={size / 2} cy={size / 2} rx={box.width / 2} ry={box.height / 2} {...common} />
+      ) : (
+        <path d={shapePath(choice.kind!, box)} {...common} />
+      )}
+    </svg>
+  );
+}
 
 interface ShapeToolProps {
   canvasState: CanvasState;
@@ -23,12 +40,14 @@ interface ShapeToolProps {
 }
 
 export default function ShapeTool({ canvasState, setCanvasState, disabled }: ShapeToolProps) {
-  const [last, setLast] = useState<ShapeType>(LayerType.Rectangle);
-  const inserting =
-    canvasState.mode === CanvasMode.Inserting && SHAPES.some((s) => s.type === canvasState.layerType)
-      ? (canvasState.layerType as ShapeType)
-      : null;
-  const shown = SHAPES.find((s) => s.type === (inserting ?? last))!;
+  const [last, setLast] = useState<Choice>(CHOICES[0]);
+  const active =
+    canvasState.mode === CanvasMode.Inserting
+      ? CHOICES.find(
+          (c) => c.layerType === canvasState.layerType && (c.layerType !== LayerType.Shape || c.kind === canvasState.shapeKind),
+        )
+      : undefined;
+  const shown = active ?? last;
 
   return (
     <DropdownMenu>
@@ -38,30 +57,27 @@ export default function ShapeTool({ canvasState, setCanvasState, disabled }: Sha
             size="icon"
             variant="ghost"
             aria-label={`Shapes (${shown.label})`}
-            aria-pressed={inserting !== null}
+            aria-pressed={!!active}
             disabled={disabled}
-            className={cn(
-              "relative",
-              inserting && "bg-blue-500/20 text-blue-800 hover:bg-blue-500/20 hover:text-blue-800 dark:text-blue-200",
-            )}
+            className={cn("relative", active && "bg-blue-500/20 text-blue-800 hover:bg-blue-500/20 hover:text-blue-800 dark:text-blue-200")}
           >
-            <shown.icon />
+            <Preview choice={shown} />
             {/* corner mark: this button opens a menu */}
             <span className="absolute right-1 bottom-1 size-1.5 bg-current [clip-path:polygon(100%_0,100%_100%,0_100%)]" />
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent side="right" sideOffset={14} align="start" className="min-w-36">
-        {SHAPES.map(({ type, label, icon: Icon }) => (
+      <DropdownMenuContent side="right" sideOffset={14} align="start" className="grid w-64 grid-cols-2 gap-0.5 p-1">
+        {CHOICES.map((choice) => (
           <DropdownMenuItem
-            key={type}
+            key={choice.key}
             onSelect={() => {
-              setLast(type);
-              setCanvasState({ mode: CanvasMode.Inserting, layerType: type });
+              setLast(choice);
+              setCanvasState({ mode: CanvasMode.Inserting, layerType: choice.layerType, shapeKind: choice.kind });
             }}
-            className={cn(inserting === type && "bg-accent")}
+            className={cn("gap-2", active?.key === choice.key && "bg-accent")}
           >
-            <Icon /> {label}
+            <Preview choice={choice} /> {choice.label}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

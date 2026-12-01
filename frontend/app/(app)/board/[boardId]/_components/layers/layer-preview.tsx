@@ -164,7 +164,7 @@ function EditableLabel({
 }
 
 function PathShape({ layer, ...rest }: { layer: Extract<Layer, { type: LayerType.Path }> } & React.SVGProps<SVGPathElement>) {
-  const d = svgPathFromStroke(getStroke(layer.points, { size: 12, thinning: 0.5, smoothing: 0.5, streamline: 0.5 }));
+  const d = svgPathFromStroke(getStroke(layer.points, { size: layer.size ?? 12, thinning: 0.5, smoothing: 0.5, streamline: 0.5 }));
   return <path {...rest} d={d} transform={`translate(${layer.x} ${layer.y})`} fill={layer.fill} />;
 }
 

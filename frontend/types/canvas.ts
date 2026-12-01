@@ -93,6 +93,7 @@ export interface NoteLayer extends BaseLayer, TextStyle {
 export interface PathLayer extends BaseLayer {
   type: LayerType.Path;
   points: number[][]; // [x, y, pressure] relative to (x, y)
+  size?: number; // pen thickness, default 12
 }
 
 export interface FrameLayer extends BaseLayer {

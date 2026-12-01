@@ -29,6 +29,9 @@ import {
   insertLayer,
   newLayer,
   pathFromPoints,
+  setStyle,
+  withStyle,
+  type StylePatch,
   reorderLayers,
   setFill,
   translateLayers,
@@ -36,7 +39,7 @@ import {
 } from "@/lib/board/mutations";
 import type { BoardDetail, CommentAnchor, CommentThread } from "@/lib/models";
 import { toast } from "sonner";
-import { CanvasMode, LayerType, isBox, type Camera, type CanvasState, type Point, type Side, type XYWH } from "@/types/canvas";
+import { CanvasMode, LayerType, ShapeKind, isBox, isShaped, type Camera, type CanvasState, type Layer, type Point, type Side, type XYWH } from "@/types/canvas";
 import CommentsLayer, { anchorPoint } from "./comments-layer";
 import CommentsPanel, { type PanelTab } from "./comments-panel";
 import ExportMenu from "./export-menu";
@@ -44,7 +47,7 @@ import Info from "./info";
 import { LayerPreview } from "./layers/layer-preview";
 import { CursorsPresence, Participants } from "./presence";
 import { SelectionBox } from "./selection-box";
-import { SelectionTools } from "./selection-tools";
+import PropertiesPanel, { type PropertyPatch } from "./properties-panel";
 import Toolbar from "./toolbar";
 
 const CURSOR_THROTTLE_MS = 32;
@@ -72,6 +75,18 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [fill, setFillColor] = useState(PALETTE[0]);
+  // Tool defaults (ADR-023): edited in the properties panel when nothing is selected.
+  const [shapeStyle, setShapeStyle] = useState<StylePatch>({});
+  const [pen, setPen] = useState({ fill: "#1f2937", size: 12 });
+  const [connectorColor, setConnectorColor] = useState(CONNECTOR_COLOR);
+  const [propsCollapsed, setPropsCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem("boardy.properties.collapsed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const lastStyleEdit = useRef<{ key: string; at: number } | null>(null);
   const [pencilDraft, setPencilDraft] = useState<number[][] | null>(null);
   const lastCursorSent = useRef(0);
 
@@ -205,7 +220,8 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     if (canvasState.mode === CanvasMode.Inserting) {
       if (!readOnly) {
         let id: string | null = null;
-        discrete(() => (id = insertLayer(doc, newLayer(canvasState.layerType, point, fill))));
+        const kind = canvasState.shapeKind ?? ShapeKind.Triangle;
+        discrete(() => (id = insertLayer(doc, withStyle(newLayer(canvasState.layerType, point, fill, kind), shapeStyle))));
         if (id) setSelected([id]);
       }
       setCanvasState({ mode: CanvasMode.None });
@@ -305,13 +321,13 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     if (canvasState.mode === CanvasMode.Connecting) {
       const target = hitTest(layerIds, layers, pointerToCanvas(e, camera));
       const from = canvasState.fromId;
-      if (from && target && target !== from) discrete(() => insertConnector(doc, from, target, CONNECTOR_COLOR));
+      if (from && target && target !== from) discrete(() => insertConnector(doc, from, target, connectorColor));
       setCanvasState({ mode: CanvasMode.Connecting, fromId: null, current: null }); // keep the tool
       return;
     }
     if (canvasState.mode === CanvasMode.Pencil) {
       if (pencilDraft) {
-        const layer = pathFromPoints(pencilDraft, fill === "#ffffff" ? "#1f2937" : fill);
+        const layer = pathFromPoints(pencilDraft, pen.fill, pen.size);
         if (layer) discrete(() => insertLayer(doc, layer));
         setPencilDraft(null);
       }
@@ -324,7 +340,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   const onDoubleClick = useCallback(
     (id: string) => {
       const layer = layers.get(id);
-      const editable = layer?.type === LayerType.Text || layer?.type === LayerType.Note || layer?.type === LayerType.Frame;
+      const editable = layer?.type === LayerType.Text || layer?.type === LayerType.Note || layer?.type === LayerType.Frame || isShaped(layer);
       if (readOnly || !editable) return;
       undoManager.stopCapturing(); // the editing session becomes one undo step
       setSelected([id]);
@@ -341,12 +357,67 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     if (hit) onDoubleClick(hit);
   };
 
-  // Text/notes edit `value`; frames edit their `title`.
+  // Text/notes edit `value`; frames edit their `title`; shapes their `text` label.
   const onTextChange = useCallback(
-    (id: string, text: string) =>
-      updateLayer(doc, id, layers.get(id)?.type === LayerType.Frame ? { title: text } : { value: text }),
+    (id: string, text: string) => {
+      const layer = layers.get(id);
+      updateLayer(doc, id, layer?.type === LayerType.Frame ? { title: text } : isShaped(layer) ? { text } : { value: text });
+    },
     [doc, layers],
   );
+
+  // ==== properties panel (ADR-023) =========================================
+  /** What the panel edits: the selection, or a preview of the active tool's defaults. */
+  const toolSample = useMemo((): { title: string; layer: Layer } | null => {
+    const box = { x: 0, y: 0, width: 120, height: 120 };
+    if (canvasState.mode === CanvasMode.Pencil) return { title: "Pen", layer: { type: LayerType.Path, ...box, fill: pen.fill, size: pen.size, points: [] } };
+    if (canvasState.mode === CanvasMode.Connecting)
+      return { title: "Connector", layer: { type: LayerType.Connector, from_id: "", to_id: "", fill: connectorColor } };
+    if (canvasState.mode !== CanvasMode.Inserting || canvasState.layerType === LayerType.Frame) return null;
+    const layer = withStyle(newLayer(canvasState.layerType, { x: 0, y: 0 }, fill, canvasState.shapeKind ?? ShapeKind.Triangle), shapeStyle);
+    const names: Record<string, string> = { rectangle: "Rectangle", ellipse: "Ellipse", text: "Text", note: "Sticky note" };
+    const name = layer.type === LayerType.Shape ? layer.kind.charAt(0).toUpperCase() + layer.kind.slice(1) : names[layer.type];
+    return { title: `${name} (new)`, layer };
+  }, [canvasState, connectorColor, fill, pen, shapeStyle]);
+
+  const selectedLayers = useMemo(() => selection.map((id) => layers.get(id)).filter((l): l is Layer => !!l), [selection, layers]);
+
+  const onPropertyChange = useCallback(
+    (patch: PropertyPatch) => {
+      const { fill: newFill, ...style } = patch;
+      if (selectedLayers.length === 0) {
+        // Tool defaults: the next layer this tool creates gets them.
+        if (canvasState.mode === CanvasMode.Pencil) setPen((p) => ({ fill: newFill ?? p.fill, size: style.size ?? p.size }));
+        else if (canvasState.mode === CanvasMode.Connecting) setConnectorColor((c) => newFill ?? c);
+        else {
+          if (newFill) setFillColor(newFill);
+          if (Object.keys(style).length) setShapeStyle((cur) => ({ ...cur, ...style }));
+        }
+        return;
+      }
+      // Repeated changes of one control (dragging a slider) merge into a single undo step.
+      const key = Object.keys(patch).join(",");
+      const now = performance.now();
+      const last = lastStyleEdit.current;
+      if (!last || last.key !== key || now - last.at > 1000) undoManager.stopCapturing();
+      lastStyleEdit.current = { key, at: now };
+      if (newFill) {
+        setFillColor(newFill);
+        setFill(doc, selection, newFill);
+      }
+      if (Object.keys(style).length) setStyle(doc, selection, style, layers);
+    },
+    [canvasState.mode, doc, layers, selectedLayers.length, selection, undoManager],
+  );
+
+  const setCollapsed = useCallback((collapsed: boolean) => {
+    setPropsCollapsed(collapsed);
+    try {
+      localStorage.setItem("boardy.properties.collapsed", collapsed ? "1" : "0");
+    } catch {
+      // private mode / blocked storage: the panel just won't remember
+    }
+  }, []);
 
   const onImageChosen = async (file: File | undefined) => {
     if (!file || readOnly) return;
@@ -427,17 +498,29 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         tabIndex={-1}
         onChange={(e) => onImageChosen(e.target.files?.[0])}
       />
-      {selectionBounds && !readOnly && canvasState.mode === CanvasMode.None && !editingId && (
-        <SelectionTools
-          bounds={selectionBounds}
-          camera={camera}
-          onColor={(c) => {
-            setFillColor(c);
-            discrete(() => setFill(doc, selection, c));
-          }}
-          onFront={() => discrete(() => reorderLayers(doc, selection, "front"))}
-          onBack={() => discrete(() => reorderLayers(doc, selection, "back"))}
-          onDelete={removeSelection}
+      {!readOnly && (selectedLayers.length > 0 || toolSample) && (
+        <PropertiesPanel
+          title={
+            selectedLayers.length > 1
+              ? `${selectedLayers.length} items`
+              : selectedLayers.length === 1
+                ? layerTitle(selectedLayers[0])
+                : toolSample!.title
+          }
+          items={selectedLayers.length ? selectedLayers : [toolSample!.layer]}
+          onChange={onPropertyChange}
+          arrange={
+            selectedLayers.length
+              ? {
+                  onFront: () => discrete(() => reorderLayers(doc, selection, "front")),
+                  onBack: () => discrete(() => reorderLayers(doc, selection, "back")),
+                  onDelete: removeSelection,
+                }
+              : undefined
+          }
+          collapsed={propsCollapsed}
+          onCollapsedChange={setCollapsed}
+          right={panelOpen ? 336 : 8}
         />
       )}
       <ConnectionBanner status={status} synced={synced} readOnly={readOnly} />
@@ -486,7 +569,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
             />
           )}
           {pencilDraft && pencilDraft.length > 1 && (
-            <path d={svgPathFromStroke(getStroke(pencilDraft, { size: 12, thinning: 0.5, smoothing: 0.5, streamline: 0.5 }))} fill={fill === "#ffffff" ? "#1f2937" : fill} />
+            <path d={svgPathFromStroke(getStroke(pencilDraft, { size: pen.size, thinning: 0.5, smoothing: 0.5, streamline: 0.5 }))} fill={pen.fill} />
           )}
           {connectDraft && isBox(draftFrom) && (
             <line
@@ -557,4 +640,19 @@ function ConnectionBanner({ status, synced, readOnly }: { status: ReturnType<typ
       {text}
     </div>
   );
+}
+
+function layerTitle(layer: Layer): string {
+  if (layer.type === LayerType.Shape) return layer.kind.charAt(0).toUpperCase() + layer.kind.slice(1);
+  const names: Record<string, string> = {
+    rectangle: "Rectangle",
+    ellipse: "Ellipse",
+    text: "Text",
+    note: "Sticky note",
+    path: "Drawing",
+    frame: "Frame",
+    image: "Image",
+    connector: "Connector",
+  };
+  return names[layer.type] ?? "Layer";
 }

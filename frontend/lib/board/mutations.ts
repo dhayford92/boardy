@@ -73,9 +73,26 @@ export function translateLayers(doc: Y.Doc, ids: string[], dx: number, dy: numbe
 
 /** Style fields and who takes them: shape fields on shapes, text fields on anything with text,
  * `radius` on rectangles. Fields set to `undefined` are removed (back to the default). */
-export type StylePatch = Partial<ShapeStyle & TextStyle & { radius: number }>;
+export type StylePatch = Partial<ShapeStyle & TextStyle & { radius: number; size: number }>;
 const SHAPE_FIELDS = new Set(["stroke", "stroke_width", "stroke_dash", "fill_opacity"]);
 const TEXT_FIELDS = new Set(["font_size", "bold", "italic", "align", "text_color"]);
+
+/** Whether a style field means anything on this layer. */
+export function styleApplies(key: string, layer: Layer): boolean {
+  return (
+    (SHAPE_FIELDS.has(key) && isShaped(layer)) ||
+    (TEXT_FIELDS.has(key) && hasText(layer)) ||
+    (key === "radius" && layer.type === LayerType.Rectangle) ||
+    (key === "size" && layer.type === LayerType.Path)
+  );
+}
+
+/** A new layer with the tool's default style fields that apply to it. */
+export function withStyle<T extends Layer>(layer: T, patch: StylePatch): T {
+  const out: Record<string, unknown> = { ...layer };
+  for (const [key, value] of Object.entries(patch)) if (value !== undefined && styleApplies(key, layer)) out[key] = value;
+  return out as T;
+}
 
 export function setStyle(doc: Y.Doc, ids: string[], patch: StylePatch, layers: Map<string, Layer>) {
   const ymap = layersMap(doc);
@@ -85,11 +102,7 @@ export function setStyle(doc: Y.Doc, ids: string[], patch: StylePatch, layers: M
       const y = ymap.get(id);
       if (!layer || !y) continue;
       for (const [key, value] of Object.entries(patch)) {
-        const applies =
-          (SHAPE_FIELDS.has(key) && isShaped(layer)) ||
-          (TEXT_FIELDS.has(key) && hasText(layer)) ||
-          (key === "radius" && layer.type === LayerType.Rectangle);
-        if (!applies) continue;
+        if (!styleApplies(key, layer)) continue;
         if (value === undefined) y.delete(key);
         else y.set(key, value);
       }
@@ -134,7 +147,7 @@ export function reorderLayers(doc: Y.Doc, ids: string[], to: "front" | "back") {
 }
 
 /** Bounding box of a pencil stroke → a path layer with points relative to its origin. */
-export function pathFromPoints(points: number[][], fill: string): BoxLayer | null {
+export function pathFromPoints(points: number[][], fill: string, size = 12): BoxLayer | null {
   if (points.length < 2) return null;
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
@@ -146,5 +159,6 @@ export function pathFromPoints(points: number[][], fill: string): BoxLayer | nul
     ...bounds,
     fill,
     points: points.map(([px, py, pressure]) => [px - x, py - y, pressure ?? 0.5]),
+    ...(size !== 12 ? { size } : {}),
   };
 }

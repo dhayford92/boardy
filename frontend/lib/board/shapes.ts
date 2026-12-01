@@ -108,7 +108,7 @@ export function fontSizeOf(layer: Layer & XYWH): number {
   if (layer.type === LayerType.Text) return layerFontSize(layer.width, layer.height, false);
   if (layer.type === LayerType.Note) return layerFontSize(layer.width, layer.height, true);
   const box = textBox(layer);
-  return Math.max(10, Math.min(28, box.height * 0.3, box.width * 0.16));
+  return Math.round(Math.max(12, Math.min(28, box.height * 0.3, box.width * 0.2)));
 }
 
 export function textColorOf(layer: Layer): string {

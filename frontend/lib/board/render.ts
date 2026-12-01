@@ -7,8 +7,9 @@
  * so image layers are fetched and inlined as data URLs and text uses the system font.
  */
 import { getStroke } from "perfect-freehand";
-import { LayerType, isBox, type Layer, type XYWH } from "@/types/canvas";
-import { boundsOf, connectorEnds, contrastText, frameContents, layerFontSize, svgPathFromStroke } from "./geometry";
+import { LayerType, isBox, type Layer, type ShapedLayer, type XYWH } from "@/types/canvas";
+import { boundsOf, connectorEnds, frameContents, svgPathFromStroke } from "./geometry";
+import { DEFAULT_RADIUS, alignOf, fontSizeOf, shapePaint, shapePath, textBox, textColorOf } from "./shapes";
 
 export const FRAME_TITLE_HEIGHT = 26; // frame titles sit above the box (layer-preview.tsx)
 const FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
@@ -65,34 +66,63 @@ export function wrapText(text: string, width: number, fontSize: number, maxLines
   return lines;
 }
 
-/** Centred multi-line text inside a box, mirroring the canvas' p-2 + line-height 1.2. */
-function textBlock(box: XYWH, value: string, fontSize: number, color: string): string {
+/** Multi-line text in a box with the layer's text style, mirroring the canvas' p-2 + line-height
+ * 1.2 (vertically centred, horizontally per `align`). */
+function textBlock(box: XYWH, value: string, layer: Layer & XYWH): string {
+  const fontSize = fontSizeOf(layer);
   if (!value.trim() || fontSize <= 0) return "";
+  const bold = "bold" in layer && !!layer.bold;
+  const italic = "italic" in layer && !!layer.italic;
+  const align = alignOf(layer);
   const lineHeight = fontSize * 1.2;
   const maxLines = Math.max(1, Math.floor((box.height - 16) / lineHeight));
-  const lines = wrapText(value, Math.max(1, box.width - 16), fontSize, maxLines);
-  const cx = box.x + box.width / 2;
+  const lines = wrapText(value, Math.max(1, box.width - 16), fontSize, maxLines, bold ? 700 : 400);
+  const x = align === "left" ? box.x + 8 : align === "right" ? box.x + box.width - 8 : box.x + box.width / 2;
+  const anchor = align === "left" ? "start" : align === "right" ? "end" : "middle";
   const top = box.y + box.height / 2 - (lines.length * lineHeight) / 2 + lineHeight / 2;
-  const spans = lines.map((l, i) => `<tspan x="${cx}" y="${top + i * lineHeight}">${esc(l)}</tspan>`).join("");
-  return `<text font-family="${esc(FONT)}" font-size="${fontSize}" fill="${esc(color)}" text-anchor="middle" dominant-baseline="central" xml:space="preserve">${spans}</text>`;
+  const spans = lines.map((l, i) => `<tspan x="${x}" y="${top + i * lineHeight}">${esc(l)}</tspan>`).join("");
+  return (
+    `<text font-family="${esc(FONT)}" font-size="${fontSize}" font-weight="${bold ? 700 : 400}"` +
+    `${italic ? ' font-style="italic"' : ""} fill="${esc(textColorOf(layer))}" text-anchor="${anchor}"` +
+    ` dominant-baseline="central" xml:space="preserve">${spans}</text>`
+  );
+}
+
+/** Fill + border attributes for shapes (ADR-023). */
+function paintAttrs(layer: ShapedLayer): string {
+  const p = shapePaint(layer);
+  return (
+    `fill="${esc(p.fill)}" fill-opacity="${p.fillOpacity}" stroke="${esc(p.stroke)}" stroke-width="${p.strokeWidth}"` +
+    `${p.strokeDasharray ? ` stroke-dasharray="${p.strokeDasharray}"` : ""} stroke-linejoin="round"`
+  );
 }
 
 // ==== layers ==================================================================
 
 function layerSvg(id: string, layer: Layer, layers: Map<string, Layer>, images: Map<string, string>): string {
   switch (layer.type) {
-    case LayerType.Rectangle:
-      return `<rect x="${layer.x}" y="${layer.y}" width="${layer.width}" height="${layer.height}" rx="6" fill="${esc(layer.fill)}"/>`;
+    case LayerType.Rectangle: {
+      const rx = Math.min(layer.radius ?? DEFAULT_RADIUS, layer.width / 2, layer.height / 2);
+      return (
+        `<rect x="${layer.x}" y="${layer.y}" width="${layer.width}" height="${layer.height}" rx="${rx}" ${paintAttrs(layer)}/>` +
+        textBlock(textBox(layer), layer.text ?? "", layer)
+      );
+    }
     case LayerType.Ellipse:
-      return `<ellipse cx="${layer.x + layer.width / 2}" cy="${layer.y + layer.height / 2}" rx="${layer.width / 2}" ry="${layer.height / 2}" fill="${esc(layer.fill)}"/>`;
+      return (
+        `<ellipse cx="${layer.x + layer.width / 2}" cy="${layer.y + layer.height / 2}" rx="${layer.width / 2}" ry="${layer.height / 2}" ${paintAttrs(layer)}/>` +
+        textBlock(textBox(layer), layer.text ?? "", layer)
+      );
+    case LayerType.Shape:
+      return `<path d="${shapePath(layer.kind, layer)}" ${paintAttrs(layer)}/>` + textBlock(textBox(layer), layer.text ?? "", layer);
     case LayerType.Path:
-      return `<path transform="translate(${layer.x} ${layer.y})" d="${esc(svgPathFromStroke(getStroke(layer.points, STROKE)))}" fill="${esc(layer.fill)}"/>`;
+      return `<path transform="translate(${layer.x} ${layer.y})" d="${esc(svgPathFromStroke(getStroke(layer.points, { ...STROKE, size: layer.size ?? STROKE.size })))}" fill="${esc(layer.fill)}"/>`;
     case LayerType.Text:
-      return textBlock(layer, layer.value, layerFontSize(layer.width, layer.height, false), layer.fill);
+      return textBlock(layer, layer.value, layer);
     case LayerType.Note:
       return (
         `<rect x="${layer.x}" y="${layer.y}" width="${layer.width}" height="${layer.height}" rx="6" fill="${esc(layer.fill)}"/>` +
-        textBlock(layer, layer.value, layerFontSize(layer.width, layer.height, true), contrastText(layer.fill))
+        textBlock(layer, layer.value, layer)
       );
     case LayerType.Frame: {
       const title = wrapText(layer.title.replace(/\s+/g, " "), layer.width, 14, 1, 500)[0] ?? "";
