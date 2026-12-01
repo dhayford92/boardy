@@ -3,6 +3,21 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-022: v1 roadmap M5–M11 (scope expansion)
+- **Date:** 2026-12-01
+- **Status:** accepted (decided by the user)
+- **Decision:** Bring into v1 scope, in this order: M5 canvas foundations plus AI (split into
+  M5a–M5e), M6 sticky-note workshops, M7 agile kit, M8 charts & data, M9 wireframing kit,
+  M10 public API + app connectors (Google Sheets first), M11 MCP server + agents. Agents work
+  both ways: external agents act on boards through MCP, and Boardy can call a model itself (a
+  per-install provider, so self-hosters bring their own key or a local model).
+- **Why this order:** charts, agile and wireframing need M5's shapes and properties; M10's API
+  tokens are a prerequisite for MCP (M11); the AI layer lands in M5e so later milestones can use
+  it.
+- **Not planned:** billing / paid plans. Boardy is MIT-licensed, self-hosted software.
+- **Constraint:** features are built in Boardy's own design. The Miro pages used as references
+  describe kinds of features, and nothing is copied from them (names, look, assets).
+
 ## ADR-021: Templates carry their images
 - **Date:** 2026-12-01
 - **Status:** accepted (supersedes ADR-019's "images are left out")

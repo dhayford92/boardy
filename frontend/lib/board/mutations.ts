@@ -3,7 +3,7 @@
  * (so Y.UndoManager tracks only *our* edits: per-user undo).
  */
 import * as Y from "yjs";
-import { LayerType, type BoxLayer, type InsertableLayer, type Layer, type Point, type XYWH } from "@/types/canvas";
+import { LayerType, ShapeKind, hasText, isShaped, type BoxLayer, type InsertableLayer, type Layer, type Point, type ShapeStyle, type TextStyle, type XYWH } from "@/types/canvas";
 import { LOCAL_ORIGIN, layerOrder, layersMap } from "./store";
 
 const MAX_LAYERS = 5000; // keep the SVG renderer usable (docs section 13)
@@ -40,8 +40,12 @@ export function imageLayer(assetId: string, at: Point, width: number, height: nu
   return { type: LayerType.Image, asset_id: assetId, x: at.x - w / 2, y: at.y - h / 2, width: w, height: h, fill: "#ffffff" };
 }
 
-export function newLayer(type: InsertableLayer, at: Point, fill: string): BoxLayer {
+export function newLayer(type: InsertableLayer, at: Point, fill: string, kind: ShapeKind = ShapeKind.Triangle): BoxLayer {
   if (type === LayerType.Frame) return { type, x: at.x, y: at.y, width: 480, height: 320, fill: "#ffffff", title: "Frame" };
+  if (type === LayerType.Shape) {
+    const wide = kind === ShapeKind.Arrow || kind === ShapeKind.Parallelogram || kind === ShapeKind.Speech;
+    return { type, kind, x: at.x, y: at.y, width: wide ? 160 : 120, height: 120, fill };
+  }
   const size =
     type === LayerType.Text ? { width: 160, height: 48 } : type === LayerType.Note ? { width: 160, height: 160 } : { width: 120, height: 120 };
   const base = { x: at.x, y: at.y, ...size, fill };
@@ -63,6 +67,32 @@ export function translateLayers(doc: Y.Doc, ids: string[], dx: number, dy: numbe
       if (!layer || layer.get("type") === LayerType.Connector) continue; // follows its endpoints
       layer.set("x", (layer.get("x") as number) + dx);
       layer.set("y", (layer.get("y") as number) + dy);
+    }
+  }, LOCAL_ORIGIN);
+}
+
+/** Style fields and who takes them: shape fields on shapes, text fields on anything with text,
+ * `radius` on rectangles. Fields set to `undefined` are removed (back to the default). */
+export type StylePatch = Partial<ShapeStyle & TextStyle & { radius: number }>;
+const SHAPE_FIELDS = new Set(["stroke", "stroke_width", "stroke_dash", "fill_opacity"]);
+const TEXT_FIELDS = new Set(["font_size", "bold", "italic", "align", "text_color"]);
+
+export function setStyle(doc: Y.Doc, ids: string[], patch: StylePatch, layers: Map<string, Layer>) {
+  const ymap = layersMap(doc);
+  doc.transact(() => {
+    for (const id of ids) {
+      const layer = layers.get(id);
+      const y = ymap.get(id);
+      if (!layer || !y) continue;
+      for (const [key, value] of Object.entries(patch)) {
+        const applies =
+          (SHAPE_FIELDS.has(key) && isShaped(layer)) ||
+          (TEXT_FIELDS.has(key) && hasText(layer)) ||
+          (key === "radius" && layer.type === LayerType.Rectangle);
+        if (!applies) continue;
+        if (value === undefined) y.delete(key);
+        else y.set(key, value);
+      }
     }
   }, LOCAL_ORIGIN);
 }

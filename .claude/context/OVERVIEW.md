@@ -11,7 +11,8 @@ never loses work.
 
 **Current state (2026-12-01):** M3 built (v0.2 scope): connectors, frames, images, board
 sharing (members + links), preview thumbnails, uploaded avatars (all tested and browser-verified).
-**M4 built (v0.3 scope):** export (PNG/SVG/PDF), comments, templates. M2 (realtime
+**M4 built (v0.3 scope):** export (PNG/SVG/PDF), comments, templates.
+**Next:** the v1 roadmap M5–M11 (ADR-022), starting with M5a (shape library + properties panel). M2 (realtime
 canvas) and M1 (below) done. Self-hosted with `docker compose up`:
 accounts (email + optional GitHub/Google), workspaces with members/invites/roles, boards
 (create, rename, duplicate, delete, search, favourites, private/workspace visibility). Boards
@@ -35,8 +36,8 @@ are live: shapes, notes, text, pen, undo/redo, cursors, saved to Postgres. Desig
 8. Start a board from a built-in or workspace template; save any board as a template.
 
 ## Out of scope (for now)
-- Anonymous board access, mobile apps, offline-first editing, billing, SSO, an instance-admin
-  console.
+- Anonymous board access, mobile apps, offline-first editing, SSO, an instance-admin console.
+- Billing: not planned (open-source, self-hosted).
 - More than one realtime backend process.
 
 _Last updated: 2026-12-01 (M4)_

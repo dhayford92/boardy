@@ -5,6 +5,8 @@
  *   layer_order: Y.Array<layerId>        z-order, back → front
  * Text content is a plain string (last writer wins) in M2; Y.Text is a later upgrade (ADR-014).
  * M3 adds frames, images and connectors (ADR-015).
+ * M5a adds the shape library and optional style fields (ADR-023): every field is optional with
+ * a default that matches the old look, so documents from before M5a render unchanged.
  */
 
 export enum LayerType {
@@ -16,7 +18,22 @@ export enum LayerType {
   Frame = "frame",
   Image = "image",
   Connector = "connector",
+  Shape = "shape", // the shape library (kind below); rectangle/ellipse keep their own types
 }
+
+export enum ShapeKind {
+  Triangle = "triangle",
+  Diamond = "diamond",
+  Hexagon = "hexagon",
+  Star = "star",
+  Parallelogram = "parallelogram",
+  Cylinder = "cylinder",
+  Arrow = "arrow",
+  Speech = "speech",
+}
+
+export type StrokeDash = "solid" | "dashed" | "dotted";
+export type TextAlign = "left" | "center" | "right";
 
 export interface Point {
   x: number;
@@ -34,17 +51,42 @@ interface BaseLayer extends XYWH {
   fill: string; // hex colour
 }
 
-export interface RectangleLayer extends BaseLayer {
+/** Outline + fill transparency (shapes). Absent = no border, opaque fill. */
+export interface ShapeStyle {
+  stroke?: string | null; // border colour; null/absent = none
+  stroke_width?: number; // px, default 2
+  stroke_dash?: StrokeDash; // default solid
+  fill_opacity?: number; // 0..1, default 1
+}
+
+/** Text styling. Absent = today's look (auto size, regular, centred, automatic colour). */
+export interface TextStyle {
+  font_size?: number; // px; absent = scales with the box
+  bold?: boolean;
+  italic?: boolean;
+  align?: TextAlign; // default centre
+  text_color?: string; // default: readable on the fill (shapes, notes) or the fill (text)
+}
+
+export interface RectangleLayer extends BaseLayer, ShapeStyle, TextStyle {
   type: LayerType.Rectangle;
+  text?: string; // label inside the shape
+  radius?: number; // corner radius, default 6
 }
-export interface EllipseLayer extends BaseLayer {
+export interface EllipseLayer extends BaseLayer, ShapeStyle, TextStyle {
   type: LayerType.Ellipse;
+  text?: string;
 }
-export interface TextLayer extends BaseLayer {
+export interface ShapeLayer extends BaseLayer, ShapeStyle, TextStyle {
+  type: LayerType.Shape;
+  kind: ShapeKind;
+  text?: string;
+}
+export interface TextLayer extends BaseLayer, TextStyle {
   type: LayerType.Text;
   value: string;
 }
-export interface NoteLayer extends BaseLayer {
+export interface NoteLayer extends BaseLayer, TextStyle {
   type: LayerType.Note;
   value: string;
 }
@@ -70,7 +112,14 @@ export interface ConnectorLayer {
 }
 
 /** Layers with a box (everything except connectors). */
-export type BoxLayer = RectangleLayer | EllipseLayer | TextLayer | NoteLayer | PathLayer | FrameLayer | ImageLayer;
+export type BoxLayer = RectangleLayer | EllipseLayer | ShapeLayer | TextLayer | NoteLayer | PathLayer | FrameLayer | ImageLayer;
+/** Shapes that take a border, fill opacity and a text label. */
+export type ShapedLayer = RectangleLayer | EllipseLayer | ShapeLayer;
+export const isShaped = (layer: Layer | undefined): layer is ShapedLayer =>
+  !!layer && (layer.type === LayerType.Rectangle || layer.type === LayerType.Ellipse || layer.type === LayerType.Shape);
+/** Layers whose text can be styled. */
+export const hasText = (layer: Layer | undefined): layer is ShapedLayer | TextLayer | NoteLayer =>
+  isShaped(layer) || layer?.type === LayerType.Text || layer?.type === LayerType.Note;
 export type Layer = BoxLayer | ConnectorLayer;
 
 export const isBox = (layer: Layer | undefined): layer is BoxLayer =>
@@ -101,14 +150,14 @@ export enum CanvasMode {
   Commenting, // click to place a comment pin
 }
 
-export type InsertableLayer = LayerType.Rectangle | LayerType.Ellipse | LayerType.Text | LayerType.Note | LayerType.Frame;
+export type InsertableLayer = LayerType.Rectangle | LayerType.Ellipse | LayerType.Shape | LayerType.Text | LayerType.Note | LayerType.Frame;
 
 export type CanvasState =
   | { mode: CanvasMode.None }
   | { mode: CanvasMode.Pressing; origin: Point }
   | { mode: CanvasMode.SelectionNet; origin: Point; current: Point }
   | { mode: CanvasMode.Translating; current: Point; ids: string[] } // ids incl. frame contents
-  | { mode: CanvasMode.Inserting; layerType: InsertableLayer }
+  | { mode: CanvasMode.Inserting; layerType: InsertableLayer; shapeKind?: ShapeKind }
   | { mode: CanvasMode.Resizing; initialBounds: XYWH; corner: Side; initialPoints?: number[][] }
   | { mode: CanvasMode.Pencil }
   | { mode: CanvasMode.Connecting; fromId: string | null; current: Point | null }

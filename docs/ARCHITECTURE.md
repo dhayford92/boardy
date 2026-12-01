@@ -31,12 +31,17 @@ FastAPI + PostgreSQL + Redis + Yjs. The result is a whiteboard anyone can run wi
 **Success:** a new contributor clones the repo, runs one command, signs up locally, and
 co-edits a board in two browser windows.
 
+**In scope for v1 since 2026-12-01 (ADR-022):** voting, timers, AI features, charts, app
+connectors, an MCP server and agent access. See Milestones M5–M11.
+
 **Out of scope for v1** (goes on the public roadmap):
 - Anonymous (logged-out) board access. Share links still require an account (see §16).
 - Native mobile apps, and offline-first editing (IndexedDB cache).
-- Billing/plans, SSO/SAML, an instance-admin console.
-- Video/audio, voting, timers, mind-map mode, AI features.
+- SSO/SAML, an instance-admin console.
+- Video/audio, mind-map mode.
 - Running more than one realtime process at once (see §13).
+
+**Not planned:** billing or paid plans. Boardy is MIT-licensed, self-hosted software.
 
 ---
 
@@ -601,6 +606,13 @@ presigned URL.
 | **M2** | Realtime server (FastAPI WebSocket + `pycrdt`, Postgres-backed), canvas core (shapes, text, notes, pen, select/move/resize, layers, colours, undo/redo, pan/zoom), presence; remove Liveblocks | **v0.1**: two windows co-edit, restart loses nothing |
 | **M3** | Connectors, frames, image upload, thumbnails, board sharing roles + links | v0.2 |
 | **M4** | Comments, templates, PNG/PDF/SVG export | v0.3 |
+| **M5** | Canvas foundations, in five parts. **M5a** shape library, text in shapes, properties panel (stroke, fill opacity, radius, text style). **M5b** copy/paste/duplicate, nudge, lock, group, align/distribute, rotation. **M5c** grid, snapping, guides, zoom controls, fit, minimap, connector styles + labels. **M5d** `Y.Text` notes, find on board, shortcut sheet, follow mode, version history + restore. **M5e** AI layer (per-install provider: Anthropic default, OpenAI-compatible, Ollama) + AI actions (generate notes, summarise, cluster, text → flowchart) | v0.4 |
+| **M6** | Sticky-note workshops: bulk create / paste-to-notes, tags + assignees, cluster by colour/tag/author, voting sessions, timer, private mode, reactions, @mentions | v0.5 |
+| **M7** | Agile kit: task cards (assignee, status, estimate, due), sprint/Kanban boards, planning poker, dependencies, timeline/roadmap widget | v0.6 |
+| **M8** | Charts & data: chart widget (bar/line/pie/area) with a data table + CSV, table widget, org chart from CSV | v0.7 |
+| **M9** | Wireframing kit: UI component library, device/browser frames, screen links, presentation mode | v0.8 |
+| **M10** | Public REST API + personal access tokens, connector framework (per-install OAuth apps), Google Sheets/Drive first, then Jira, GitHub, Slack; sync into charts and cards | v0.9 |
+| **M11** | MCP server (read boards, add notes/shapes, comment, export) for external agents, with live edits through the room manager; built-in assistant on the M5e layer | v1.0 |
 
 **Realtime implementation (ADR-007):** a plain FastAPI `@router.websocket` endpoint. We don't
 use `pycrdt-websocket`; owning the handler gives us role filtering and custom events directly.
