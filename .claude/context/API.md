@@ -88,7 +88,7 @@ Every board row (`BoardTableSchema`) has `thumbnail_url`: a presigned GET valid 
 | Method | Path | Auth / role | Purpose | Consumed by (web) |
 |--------|------|-------------|---------|-------------------|
 | GET | `/core/api/v1/client/templates?workspace_id` | workspace member | `{system: [{id: "system:<slug>", title, description, layers}], workspace: [{id, title, created_by, created_at, layer_count, thumbnail_url, can_delete}]}` | `listTemplates` → template-strip |
-| POST | `/core/api/v1/client/boards/{board_id}/save-as-template` | editor + workspace member (rate limit `CREATE_RESOURCE`) | `{title?}` → 201 template + `images_removed`; 400 when nothing is left to save | `saveAsTemplate` → save-template-dialog (board menu) |
+| POST | `/core/api/v1/client/boards/{board_id}/save-as-template` | editor + workspace member (rate limit `CREATE_RESOURCE`) | `{title?}` → 201 template + `images_removed` (images that couldn't be copied: deleted, or from a board the caller can't see; normally 0, ADR-021); 400 when nothing is left to save | `saveAsTemplate` → save-template-dialog (board menu) |
 | DELETE | `/core/api/v1/client/templates/{template_id}` | creator or workspace admin (others: 403; other workspaces: 404) | hard delete + preview object | `deleteTemplate` → template-strip |
 
 `POST /core/api/v1/client/boards` also takes `template_id` (`system:<slug>` or a workspace

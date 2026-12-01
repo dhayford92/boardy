@@ -136,11 +136,23 @@ Domain models extend `TimestampedModel` (`src/libs/base_model.py`): `id` UUID PK
 | workspace_id | FK workspaces (CASCADE) | related_name `templates` |
 | created_by_id | FK users (CASCADE) | |
 | title | varchar(120) | |
-| snapshot | bytea | complete Yjs update, image layers stripped (ADR-019) |
+| snapshot | bytea | complete Yjs update; image layers reference `board_template_assets` (ADR-021) |
 | layer_count | int | |
 | thumbnail_key | varchar(255)? | `templates/{workspace_id}/{id}.png` |
 
 **Indexes:** (workspace_id, deleted_at). Migration `6_20261201155905_m4_board_templates.py`.
+
+### `board_template_assets` (`BoardTemplateAssetModel`, M4, ADR-021)
+| Column | Type | Notes |
+|--------|------|-------|
+| template_id | FK board_templates (CASCADE) | related_name `assets` |
+| storage_key | varchar(255) | unique; `templates/{workspace_id}/{template_id}/{id}.{ext}` |
+| content_type | varchar(50) | |
+| size_bytes | int | |
+| width / height | int? | |
+
+**Indexes:** (template_id). Migration `7_20261201165436_m4_template_assets.py`. Image layers in the
+template's snapshot reference these ids. Creating a board copies them into `assets`.
 Built-in templates have no rows (they're defined in code).
 
 ### `board_favorites` (`BoardFavoriteModel`)

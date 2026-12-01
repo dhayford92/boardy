@@ -3,6 +3,32 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-021: Templates carry their images
+- **Date:** 2026-12-01
+- **Status:** accepted (supersedes ADR-019's "images are left out")
+- **Decisions:**
+  - The duplicate copier (ADR-020) became a generic `copy_images(state, resolve, key_for,
+    drop_unavailable)` in `src/services/boards/board_copy.py`: copy each referenced image
+    object once, rewrite the layer ids, and let the caller create the rows that fit the
+    destination. Duplicate, save-as-template and create-from-template all use it.
+  - Template images get their own table, `board_template_assets` (template FK CASCADE,
+    storage_key, type, size, dimensions), because an `assets` row must belong to a board.
+    Objects live under `templates/{workspace_id}/{template_id}/`. Image layers in a template's
+    snapshot reference those ids, and they're never served directly.
+  - **Save as template:** images are copied with the same rule as Duplicate (the source board's
+    own, or a board the saver can see). Images that can't be copied are **dropped**, along with
+    connectors attached to them (`drop_unavailable`), so a template never holds a broken
+    reference. `images_removed` counts those (normally 0). The board's preview is reused
+    unless something was dropped.
+  - **Create from template:** the template's images are copied to `{board_id}/…` as ordinary
+    `assets` rows of the new board (uploaded_by = the creator). Storage first, then one
+    transaction for the board, snapshot and rows, with copied objects removed if it fails.
+  - Deleting a template deletes its prefix, and the workspace purge already removes
+    `templates/{workspace_id}/`. Boards made from a template keep their own copies.
+  - `strip_images` (template_docs.py) was removed: the copier's `drop_unavailable` replaces it.
+- **Consequences:** Each image is stored once per template and once per board made from it.
+  Templates saved before this change have no images (they were stripped at the time).
+
 ## ADR-020: Duplicating a board copies its images
 - **Date:** 2026-12-01
 - **Status:** accepted (fixes the Duplicate problem noted in ADR-019)

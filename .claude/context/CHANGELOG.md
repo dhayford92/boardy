@@ -4,6 +4,20 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-01 (templates carry images)
+- Templates now include images (ADR-021). Migration `7_…_m4_template_assets`
+  (`board_template_assets`). Save-as-template copies the board's images into the template.
+  Creating a board from a template copies them into the board's `assets`. Deleting a template
+  deletes its image objects.
+- `board_copy.py` refactored into a generic `copy_images()` shared by Duplicate and templates.
+  `strip_images` removed.
+- Frontend: the save dialog says images are included; the toast only mentions images that
+  couldn't be copied.
+- Tests: `test_templates_carry_their_images` (the image survives the source going private, and
+  the template's copies are deleted with it); suite 86 passed.
+- Browser-verified: uploaded an image to a board → saved as a template → the new board from it
+  shows the image under its own asset id (200, 400×300 PNG).
+
 ## 2026-12-01 (fix: duplicate copies images)
 - Duplicate board now copies image assets (ADR-020): new objects under the copy's prefix, new
   `assets` rows, and asset ids rewritten in the copy's Yjs document. Images from boards the
