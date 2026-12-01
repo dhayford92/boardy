@@ -6,6 +6,7 @@
  * sync or a peer's edits) mark the preview dirty, so viewers and idle tabs never upload and
  * each co-editor only publishes after doing something. A dirty preview is uploaded at most
  * once per interval, when the tab is hidden, and when the board view unmounts.
+ * A board that has content but no preview yet (e.g. just made from a template) starts dirty.
  */
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -16,11 +17,11 @@ import { queryKeys } from "@/lib/constants/query-keys";
 
 const INTERVAL_MS = 60_000;
 
-export function useThumbnailSync(boardId: string, doc: Y.Doc, store: BoardStore, enabled: boolean): void {
+export function useThumbnailSync(boardId: string, doc: Y.Doc, store: BoardStore, enabled: boolean, hasPreview = true): void {
   const queryClient = useQueryClient();
   useEffect(() => {
     if (!enabled) return;
-    let dirty = false;
+    let dirty = !hasPreview && store.order.length > 0;
     let running = false;
 
     const onTransaction = (tr: Y.Transaction) => {
@@ -59,5 +60,5 @@ export function useThumbnailSync(boardId: string, doc: Y.Doc, store: BoardStore,
       doc.off("afterTransaction", onTransaction);
       flush(); // leaving the board: the promise outlives the component
     };
-  }, [boardId, doc, store, enabled, queryClient]);
+  }, [boardId, doc, store, enabled, hasPreview, queryClient]);
 }

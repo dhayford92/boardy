@@ -64,7 +64,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   const myColor = me ? colorForUser(me.id) : "#2563eb";
   const readOnly = role !== null && role !== "editor";
   const canComment = role === "editor" || role === "commenter";
-  useThumbnailSync(board.id, doc, store, role === "editor" && synced);
+  useThumbnailSync(board.id, doc, store, role === "editor" && synced, !!board.thumbnail_url);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const [canvasState, setCanvasState] = useState<CanvasState>({ mode: CanvasMode.None });
