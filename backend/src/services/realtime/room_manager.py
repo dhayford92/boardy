@@ -247,6 +247,14 @@ class RoomManager:
             accepted.append(entry)
         return accepted
 
+    # ==== events (called by controllers) ======================================
+
+    async def notify_comments_changed(self, board_id: UUID) -> None:
+        """Tell everyone on the board to refetch comments (no-op when nobody's connected)."""
+        room = self.rooms.get(board_id)
+        if room:
+            await _broadcast(room, bytes([yprotocol.MESSAGE_COMMENTS_CHANGED]))
+
     # ==== access changes (called by controllers) ==============================
 
     async def close_board(self, board_id: UUID) -> None:

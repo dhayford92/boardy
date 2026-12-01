@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from pycrdt import Decoder, Encoder, YMessageType, YSyncMessageType, create_awareness_message
 
 MESSAGE_QUERY_AWARENESS = 3
+# Boardy's own server → client event (ADR-018): no payload, it only means "comments on this
+# board changed, refetch them". y-websocket lets clients register handlers per type.
+MESSAGE_COMMENTS_CHANGED = 100
 
 
 @dataclass(frozen=True)
