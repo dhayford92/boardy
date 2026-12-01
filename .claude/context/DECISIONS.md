@@ -3,6 +3,34 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-018: Comments (M4)
+- **Date:** 2026-12-01
+- **Status:** accepted
+- **Decisions:**
+  - Threads and comments live in **Postgres** (`comment_threads`, `comments`), not the Yjs doc:
+    queryable, permissioned per role (commenters comment without edit rights; their document
+    writes are still dropped), and could notify people later.
+  - **Anchor** (JSONB): `{x, y}` always (last known canvas point) plus optional
+    `{layer_id, dx, dy}` when placed on a shape. The client draws the pin at the layer's
+    position + offset, so it follows moves, and falls back to (x, y) if the layer is deleted.
+  - **Roles:** viewers read; commenters and editors create, reply, resolve/reopen and move;
+    only the author edits a comment; the author or a board editor deletes it (soft delete).
+    Deleting a thread's last comment deletes the thread. Outsiders get 404 for thread and
+    comment ids.
+  - **Live updates:** after every change the API sends a one-byte WebSocket message, type
+    `100` (`MESSAGE_COMMENTS_CHANGED`), to everyone on the board. There's no payload: clients
+    refetch through TanStack Query. The client registers it in y-websocket's per-provider
+    `messageHandlers` (the supported extension point), so no lib0 decoding is needed. Clients
+    also refetch after every (re)connect, since pings sent while offline are lost.
+  - **UI:** HTML overlay over the SVG (pins + popover), so textareas, focus and scrolling behave
+    normally. A comment tool in the toolbar (editors and commenters), and a panel (open /
+    resolved) from the top bar that pans to a thread. Bodies are text nodes (`pre-wrap`),
+    never HTML.
+  - The list endpoint returns threads with their comments embedded (max 500 threads), not
+    paginated: a board's comments are small and the UI needs all open pins at once.
+- **Consequences:** A comment change costs each connected client one refetch of the open list.
+  Simple, and fine at whiteboard scale.
+
 ## ADR-017: Board export (PNG / SVG / PDF) in the browser (M4)
 - **Date:** 2026-12-01
 - **Status:** accepted

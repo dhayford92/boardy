@@ -11,7 +11,7 @@ never loses work.
 
 **Current state (2026-12-01):** M3 built (v0.2 scope): connectors, frames, images, board
 sharing (members + links), preview thumbnails, uploaded avatars (all tested and browser-verified).
-**M4 in progress:** board export (PNG/SVG/PDF) done; comments and templates next. M2 (realtime
+**M4 in progress:** board export (PNG/SVG/PDF) and comments done; templates next. M2 (realtime
 canvas) and M1 (below) done. Self-hosted with `docker compose up`:
 accounts (email + optional GitHub/Google), workspaces with members/invites/roles, boards
 (create, rename, duplicate, delete, search, favourites, private/workspace visibility). Boards
@@ -30,7 +30,8 @@ are live: shapes, notes, text, pen, undo/redo, cursors, saved to Postgres. Desig
 3. Board lifecycle: create, rename, favourite, search, delete.
 4. Real-time co-editing of the canvas, with presence.
 5. Sharing a board with roles or links; guests see it under "Shared with me".
-6. Export a board or selection as PNG, SVG or PDF. Comments and templates (M4, next).
+6. Comment on a board: threads pinned to a point or shape, live for everyone; resolve / reopen.
+7. Export a board or selection as PNG, SVG or PDF. Templates (M4, next).
 
 ## Out of scope (for now)
 - Anonymous board access, mobile apps, offline-first editing, billing, SSO, an instance-admin

@@ -4,7 +4,7 @@
  * SVG canvas, positioned from canvas coordinates through the camera, so text inputs, focus and
  * scrolling behave normally. Pins pinned to a shape follow it.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { CheckIcon, PencilIcon, RotateCcwIcon, Trash2Icon, XIcon } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -256,6 +256,18 @@ function Composer({
 }) {
   const [body, setBody] = useState(initial);
   const trimmed = body.trim();
+  const ref = useRef<HTMLTextAreaElement>(null);
+  // Not the autoFocus attribute: the composer mounts during the canvas' pointerdown, and the
+  // browser's mousedown default then moves focus back to the page. Focus on the next frame.
+  useEffect(() => {
+    if (!autoFocus) return;
+    const frame = requestAnimationFrame(() => {
+      const el = ref.current;
+      el?.focus();
+      el?.setSelectionRange(el.value.length, el.value.length);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [autoFocus]);
   const submit = async () => {
     if (!trimmed || pending) return;
     const ok = await onSubmit(trimmed);
@@ -270,7 +282,7 @@ function Composer({
       }}
     >
       <Textarea
-        autoFocus={autoFocus}
+        ref={ref}
         value={body}
         maxLength={MAX_BODY}
         placeholder={placeholder}

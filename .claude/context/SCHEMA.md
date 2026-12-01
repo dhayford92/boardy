@@ -109,6 +109,27 @@ Domain models extend `TimestampedModel` (`src/libs/base_model.py`): `id` UUID PK
 
 **Indexes:** (board_id, status). Migration `3_20261130172111_m3_sharing_assets.py`.
 
+### `comment_threads` (`CommentThreadModel`, M4)
+| Column | Type | Notes |
+|--------|------|-------|
+| board_id | FK boards (CASCADE) | related_name `threads` |
+| created_by_id | FK users (CASCADE) | |
+| anchor | jsonb | `{x, y}` + optional `{layer_id, dx, dy}` (ADR-018) |
+| resolved_at | timestamptz? | |
+| resolved_by_id | FK users? (SET NULL) | |
+
+**Indexes:** (board_id, resolved_at). Soft delete when its last comment is deleted.
+
+### `comments` (`CommentModel`, M4)
+| Column | Type | Notes |
+|--------|------|-------|
+| thread_id | FK comment_threads (CASCADE) | |
+| author_id | FK users (CASCADE) | |
+| body | text | ≤ 5 000 chars (schema), stripped |
+| edited_at | timestamptz? | |
+
+**Indexes:** (thread_id, created_at). Migration `5_20261201152743_m4_comments.py`.
+
 ### `board_favorites` (`BoardFavoriteModel`)
 | Column | Type | Notes |
 |--------|------|-------|

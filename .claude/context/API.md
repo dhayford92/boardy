@@ -84,6 +84,19 @@ Every board row (`BoardTableSchema`) has `thumbnail_url`: a presigned GET valid 
 | GET | `/core/api/v1/client/share-links/{token}` | verified (rate limit `OTP_VERIFICATION`) | preview a link before joining | `previewShareLink` → /share/[token] |
 | POST | `/core/api/v1/client/share-links/{token}/join` | verified (rate limit `OTP_VERIFICATION`) | gain the link's role → `BoardDetailSchema` | `joinShareLink` → /share/[token] |
 
+## `/core`: comments (ADR-018)
+| Method | Path | Auth / role | Purpose | Consumed by (web) |
+|--------|------|-------------|---------|-------------------|
+| GET | `/core/api/v1/client/boards/{board_id}/threads?status=open\|resolved\|all` | viewer | `{data: ThreadSchema[]}` (comments embedded, oldest first; max 500 threads) | `listThreads` → `useThreads` (canvas pins, comments panel) |
+| POST | `/core/api/v1/client/boards/{board_id}/threads` | commenter (rate limit `CREATE_RESOURCE`) | `{anchor: {x, y, layer_id?, dx?, dy?}, body ≤ 5000}` → 201 thread | `createThread` → comment tool |
+| PATCH | `/core/api/v1/client/threads/{thread_id}` | commenter | `{resolved?, anchor?}` → thread | `updateThread` → thread popover |
+| POST | `/core/api/v1/client/threads/{thread_id}/comments` | commenter (rate limit `CREATE_RESOURCE`) | `{body}` → 201 thread | `addComment` → thread popover |
+| PATCH | `/core/api/v1/client/comments/{comment_id}` | author (still ≥ commenter) | `{body}` → thread (sets `edited_at`) | `editComment` → thread popover |
+| DELETE | `/core/api/v1/client/comments/{comment_id}` | author or board editor | soft delete; the last comment deletes the thread ("Thread deleted") | `deleteComment` → thread popover |
+
+Each comment carries `can_edit` / `can_delete` for the caller. Every change sends WS message type
+`100` (no payload) to the board's sockets, and clients refetch.
+
 ## `/core`: assets
 | Method | Path | Auth / role | Purpose | Consumed by (web) |
 |--------|------|-------------|---------|-------------------|
@@ -95,7 +108,7 @@ Every board row (`BoardTableSchema`) has `thumbnail_url`: a presigned GET valid 
 | Method | Path | Auth / role | Purpose | Consumed by (web) |
 |--------|------|-------------|---------|-------------------|
 | POST | `/core/api/v1/client/boards/{board_id}/realtime-ticket` | viewer (rate limit `REALTIME_TICKET` 60/min) | `{ticket, expires_in, role, ws_url}`; ticket = 60 s, single use, board-bound JWT (`type=ws_ticket`) | `getRealtimeTicket` → `useBoardConnection` |
-| WS | `/core/api/v1/client/boards/{board_id}/ws?ticket=` | ticket + `Origin` ∈ {FRONTEND_BASE_URL (+localhost:3000 in DEBUG)} | y-websocket protocol: SYNC (0), AWARENESS (1), QUERY_AWARENESS (3). Close codes: 4401 bad/expired/replayed ticket (fetch a new one), 4403 origin/access revoked, 4404 board gone, 4413 message > 1 MB, 4429 > 50 sockets/user, 1007 malformed, 1012 restart | y-websocket via `useBoardConnection` → board canvas |
+| WS | `/core/api/v1/client/boards/{board_id}/ws?ticket=` | ticket + `Origin` ∈ {FRONTEND_BASE_URL (+localhost:3000 in DEBUG)} | y-websocket protocol: SYNC (0), AWARENESS (1), QUERY_AWARENESS (3); server → client COMMENTS_CHANGED (100, no payload). Close codes: 4401 bad/expired/replayed ticket (fetch a new one), 4403 origin/access revoked, 4404 board gone, 4413 message > 1 MB, 4429 > 50 sockets/user, 1007 malformed, 1012 restart | y-websocket via `useBoardConnection` → board canvas |
 
 Server behaviour: STEP2/UPDATE from non-editors are dropped; awareness `user.id`/`user.name` are
 overwritten with the ticket identity; a socket can't update another socket's awareness ids.

@@ -4,6 +4,28 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-01 (M4: comments)
+- Migration `5_…_m4_comments`: `comment_threads`, `comments` (ADR-018). Endpoints: list/create
+  threads, resolve/reopen/move, reply, edit (author), delete (author or editor; the last comment
+  deletes the thread).
+- Realtime: `room_manager.notify_comments_changed` sends WS message type 100 to the board's
+  sockets after every change.
+- Frontend: comment tool in the toolbar (editors and commenters; a click on a shape pins the
+  thread to it), pins and thread popover (`comments-layer.tsx`), comments panel with open /
+  resolved tabs and pan-to-thread (`comments-panel.tsx`), and a badge with the open count in
+  the top bar. `useBoardConnection(boardId, onCommentsChanged)` handles type 100 and refetches
+  after reconnects. `useThreads` / `useCommentActions` in `hooks/use-comments.ts`.
+- Tests: `tests/test_comments.py` (lifecycle, validation, roles, WS event); suite 77 passed.
+- Browser-verified with two tabs: a comment placed on a shape appears in the other tab live; a
+  reply updates the count live; the pin follows the shape when it's moved; resolve hides the
+  pin and the count everywhere; the panel lists it under Resolved. Fixed during the run: the
+  composer lost focus on open (autoFocus raced the canvas' mousedown), so it now focuses on
+  the next animation frame.
+- Seen during that run, not yet explained: tab A's undo history recorded two resize gestures
+  on the selected rectangle that nobody made on purpose, after a synthetic drag. The comment
+  code never writes layers. The board was restored with undo. Worth checking the canvas
+  resize-handle pointer handling.
+
 ## 2026-12-01 (M4: export)
 - Board export to PNG (2×), SVG and PDF from a new Export menu (download icon) in the board's
   top bar, for every role (ADR-017). "Selection only" exports just the selected layers (frame
