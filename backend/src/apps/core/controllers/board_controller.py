@@ -45,9 +45,11 @@ def _row(board: BoardModel, role: BoardRole, is_favorite: bool) -> dict:
 async def _detail(board: BoardModel, role: BoardRole, user_id: UUID) -> BoardDetailSchema:
     await board.fetch_related("created_by", "workspace")
     is_favorite = await BoardFavoriteModel.exists(user_id=user_id, board_id=board.id)
-    return BoardDetailSchema(**_row(board, role, is_favorite),
-                             workspace_name=board.workspace.name,
-                             workspace_slug=board.workspace.slug)
+    return BoardDetailSchema(
+        **_row(board, role, is_favorite),
+        workspace_name=board.workspace.name,
+        workspace_slug=board.workspace.slug
+    )
 
 
 def _forbidden(detail: str) -> HTTPException:
@@ -58,13 +60,18 @@ def _forbidden(detail: str) -> HTTPException:
 class BoardController:
 
     @staticmethod
-    async def list_boards(auth, workspace_id: UUID, search: str | None, favorites: bool,
-                          params: PaginationParams) -> BoardListSchema:
+    async def list_boards(
+        auth, workspace_id: UUID, 
+        search: str | None, 
+        favorites: bool,
+        params: PaginationParams
+    ) -> BoardListSchema:
         _, membership = await WorkspaceAccessService.require_member(workspace_id, auth.user_id)
         query = BoardModel.filter(workspace_id=workspace_id, deleted_at=None)
         if membership.role == WorkspaceRole.MEMBER:  # owners/admins see private boards too
-            query = query.filter(Q(visibility=BoardVisibility.WORKSPACE)
-                                 | Q(created_by_id=auth.user_id))
+            query = query.filter(
+                Q(visibility=BoardVisibility.WORKSPACE) | Q(created_by_id=auth.user_id)
+            )
         if search and search.strip():
             # icontains -> UPPER(CAST(title AS VARCHAR)) LIKE ..., served by idx_boards_title_trgm
             query = query.filter(title__icontains=search.strip()[:120])
@@ -80,18 +87,27 @@ class BoardController:
         for b in boards:
             role = BoardAccessService.effective_role(b, auth.user_id, membership)
             data.append(BoardTableSchema(**_row(b, role, b.id in favorite_ids)))
-        return BoardListSchema(data=data, current_page=params.page, page_limit=params.limit,
-                               total_count=total)
+        return BoardListSchema(
+            data=data, 
+            current_page=params.page, 
+            page_limit=params.limit,
+            total_count=total
+        )
+    
 
     @staticmethod
     async def create_board(auth, body: CreateBoardSchema, request: Request) -> BoardDetailSchema:
         await WorkspaceAccessService.require_member(body.workspace_id, auth.user_id)
         async with in_transaction():
-            board = await BoardModel.create(workspace_id=body.workspace_id,
-                                            created_by_id=auth.user_id, title=body.title,
-                                            visibility=body.visibility)
-            await ActivityService.log(auth.user_id, ActivityAction.CREATE, "board", board.id,
-                                      board.title, request=request)
+            board = await BoardModel.create(
+                workspace_id=body.workspace_id,
+                created_by_id=auth.user_id, 
+                title=body.title,
+                visibility=body.visibility
+            )
+            await ActivityService.log(
+                auth.user_id, ActivityAction.CREATE, "board", board.id, board.title, request=request
+            )
         return await _detail(board, BoardRole.EDITOR, auth.user_id)
 
     @staticmethod
@@ -99,24 +115,33 @@ class BoardController:
         board, role, _ = await BoardAccessService.require(board_id, auth.user_id)
         return await _detail(board, role, auth.user_id)
 
+
     @staticmethod
-    async def update_board(auth, board_id: UUID, body: UpdateBoardSchema,
-                           request: Request) -> BoardDetailSchema:
+    async def update_board(
+        auth, board_id: UUID, 
+        body: UpdateBoardSchema,
+        request: Request
+    ) -> BoardDetailSchema:
+    # Update board
         board, role, membership = await BoardAccessService.require(
             board_id, auth.user_id, BoardRole.EDITOR)
         changes = body.model_dump(exclude_unset=True, exclude_none=True)
-        if "visibility" in changes and not BoardAccessService.can_manage(board, auth.user_id,
-                                                                          membership):
+        if "visibility" in changes and not BoardAccessService.can_manage(
+            board, auth.user_id, membership
+        ):
             raise _forbidden("Only the board's creator or a workspace admin can change visibility")
         if changes:
             board.update_from_dict(changes)
             await board.save()
-            await ActivityService.log(auth.user_id, ActivityAction.UPDATE, "board", board.id,
-                                      board.title, metadata={"fields": sorted(changes)},
-                                      request=request)
+            await ActivityService.log(
+                auth.user_id, ActivityAction.UPDATE, "board", board.id,
+                board.title, metadata={"fields": sorted(changes)},
+                request=request
+                )
             if "visibility" in changes:
                 await room_manager.revalidate_board(board.id)
         return await _detail(board, role, auth.user_id)
+
 
     @staticmethod
     async def delete_board(auth, board_id: UUID, request: Request) -> SuccessResponse:
@@ -130,6 +155,7 @@ class BoardController:
         await room_manager.close_board(board.id)
         return SuccessResponse(message="Board deleted")
 
+
     @staticmethod
     async def duplicate_board(auth, board_id: UUID, request: Request) -> BoardDetailSchema:
         board, _, membership = await BoardAccessService.require(board_id, auth.user_id)
@@ -140,9 +166,11 @@ class BoardController:
             title = f"{board.title[:113]} (copy)"
         await room_manager.flush_board(board.id)  # include the last second of live edits
         async with in_transaction():
-            copy = await BoardModel.create(workspace_id=board.workspace_id,
-                                           created_by_id=auth.user_id, title=title,
-                                           visibility=board.visibility)
+            copy = await BoardModel.create(
+                workspace_id=board.workspace_id,
+                created_by_id=auth.user_id, title=title,
+                visibility=board.visibility
+            )
             await DocumentStore.copy(board.id, copy.id)
             await ActivityService.log(auth.user_id, ActivityAction.CREATE, "board", copy.id,
                                       copy.title, metadata={"duplicated_from": str(board.id)},
