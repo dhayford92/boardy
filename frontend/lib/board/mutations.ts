@@ -64,7 +64,7 @@ export function translateLayers(doc: Y.Doc, ids: string[], dx: number, dy: numbe
   doc.transact(() => {
     for (const id of ids) {
       const layer = layers.get(id);
-      if (!layer || layer.get("type") === LayerType.Connector) continue; // follows its endpoints
+      if (!layer || layer.get("type") === LayerType.Connector || layer.get("locked")) continue; // connectors follow their endpoints
       layer.set("x", (layer.get("x") as number) + dx);
       layer.set("y", (layer.get("y") as number) + dy);
     }

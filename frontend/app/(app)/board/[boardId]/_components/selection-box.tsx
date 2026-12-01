@@ -3,6 +3,7 @@ import { memo } from "react";
 import { Side, type XYWH } from "@/types/canvas";
 
 const HANDLE = 8;
+const ROTATE_OFFSET = 24; // screen px between the box and the rotate handle
 
 const HANDLES: { corner: Side; cursor: string; at: (b: XYWH) => [number, number] }[] = [
   { corner: Side.Top | Side.Left, cursor: "nwse-resize", at: (b) => [b.x, b.y] },
@@ -16,34 +17,60 @@ const HANDLES: { corner: Side; cursor: string; at: (b: XYWH) => [number, number]
 ];
 
 interface SelectionBoxProps {
-  bounds: XYWH;
+  bounds: XYWH; // a single layer: its unrotated box; several: their axis-aligned bounds
+  rotation?: number; // single layer only (ADR-024)
   zoom: number;
-  showHandles: boolean; // resize only a single layer
+  showHandles: boolean; // resize a single, unlocked layer
+  locked?: boolean; // dashed outline, no handles
   onResizeStart: (corner: Side, bounds: XYWH) => void;
+  onRotateStart?: () => void; // shown when given
 }
 
-export const SelectionBox = memo(function SelectionBox({ bounds, zoom, showHandles, onResizeStart }: SelectionBoxProps) {
+export const SelectionBox = memo(function SelectionBox({ bounds, rotation = 0, zoom, showHandles, locked, onResizeStart, onRotateStart }: SelectionBoxProps) {
   const size = HANDLE / zoom; // constant on-screen size at any zoom
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
+  const knobY = bounds.y - ROTATE_OFFSET / zoom;
   return (
-    <g>
+    <g transform={rotation ? `rotate(${rotation} ${cx} ${cy})` : undefined}>
       <rect
         className="pointer-events-none fill-transparent stroke-blue-500"
         strokeWidth={1 / zoom}
+        strokeDasharray={locked ? `${4 / zoom} ${3 / zoom}` : undefined}
         x={bounds.x}
         y={bounds.y}
         width={bounds.width}
         height={bounds.height}
       />
+      {onRotateStart && !locked && (
+        <>
+          <line className="pointer-events-none stroke-blue-500" strokeWidth={1 / zoom} x1={cx} y1={bounds.y} x2={cx} y2={knobY} />
+          <circle
+            aria-label="Rotate"
+            className="fill-white stroke-blue-500"
+            strokeWidth={1 / zoom}
+            cx={cx}
+            cy={knobY}
+            r={size * 0.65}
+            style={{ cursor: "grab" }}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onRotateStart();
+            }}
+          />
+        </>
+      )}
       {showHandles &&
+        !locked &&
         HANDLES.map(({ corner, cursor, at }) => {
-          const [cx, cy] = at(bounds);
+          const [hx, hy] = at(bounds);
           return (
             <rect
               key={corner}
               className="fill-white stroke-blue-500"
               strokeWidth={1 / zoom}
-              x={cx - size / 2}
-              y={cy - size / 2}
+              x={hx - size / 2}
+              y={hy - size / 2}
               width={size}
               height={size}
               style={{ cursor }}

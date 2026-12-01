@@ -22,6 +22,8 @@ from src.schemas.core.sharing_schemas import (
     AssetUploadSchema,
     BoardMemberTableSchema,
     CompleteAssetSchema,
+    CopiedAssetsSchema,
+    CopyAssetsSchema,
     CreateAssetSchema,
     CreateShareLinkSchema,
     ShareLinkPreviewSchema,
@@ -118,3 +120,10 @@ async def complete_asset_upload(request: Request, auth: CurrentVerifiedUser, ass
 async def read_asset(auth: CurrentVerifiedUser, asset_id: UUID):
     """Short-lived presigned GET (any viewer of the asset's board)."""
     return await AssetController.read(auth, asset_id)
+
+
+@router.post("/{board_id}/assets/copy", response_model=CopiedAssetsSchema)
+@limiter.limit(RateLimitConfig.CREATE_RESOURCE)
+async def copy_assets(request: Request, auth: CurrentVerifiedUser, board_id: UUID, body: CopyAssetsSchema):
+    """Copy images from other boards into this one (editor), for pasting layers across boards."""
+    return await AssetController.copy_into(auth, board_id, body)

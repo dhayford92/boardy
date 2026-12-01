@@ -20,11 +20,14 @@ from src.schemas.core.sharing_schemas import (
     AssetReadSchema,
     AssetUploadSchema,
     CompleteAssetSchema,
+    CopiedAssetsSchema,
+    CopyAssetsSchema,
     CreateAssetSchema,
 )
 from src.schemas.shared.base import ErrorCodes
 from src.services.access.access_service import BoardAccessService
 from src.services.activity.activity_service import ActivityService
+from src.services.boards.board_copy import board_asset_resolver, board_asset_rows
 from src.services.storage.storage_service import storage_service
 
 logger = logging.getLogger(__name__)
@@ -117,3 +120,28 @@ class AssetController:
             raise _not_found() from None
         return AssetReadSchema(url=storage_service.read_url(asset.storage_key),
                                expires_in=settings.ASSET_READ_URL_SECONDS)
+
+    @staticmethod
+    async def copy_into(auth, board_id: UUID, body: CopyAssetsSchema) -> CopiedAssetsSchema:
+        """Pasting layers from another board (ADR-024): give this board its own copies of the
+        images, so its viewers can see them. Only images the caller may open are copied (the
+        same rule as duplicate); others are left out of the mapping."""
+        board, _, _ = await BoardAccessService.require(board_id, auth.user_id, BoardRole.EDITOR)
+        resolve = board_asset_resolver(board.id, auth.user_id)
+        mapping: dict[str, str] = {}
+        rows: list[AssetModel] = []
+        for asset_id in dict.fromkeys(str(a) for a in body.asset_ids):  # unique, in order
+            source = await resolve(asset_id)
+            if source is None:
+                continue
+            new_id = uuid.uuid4()
+            key = f"{board.id}/{new_id}.{source.ext}"
+            if not await storage_service.copy(source.storage_key, key):
+                continue
+            mapping[asset_id] = str(new_id)
+            rows.extend(board_asset_rows(
+                [type("Copied", (), {"id": new_id, "storage_key": key, "source": source})()],
+                board.id, auth.user_id))
+        if rows:
+            await AssetModel.bulk_create(rows)
+        return CopiedAssetsSchema(assets=mapping)

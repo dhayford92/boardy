@@ -8,7 +8,7 @@
  */
 import { getStroke } from "perfect-freehand";
 import { LayerType, isBox, type Layer, type ShapedLayer, type XYWH } from "@/types/canvas";
-import { boundsOf, connectorEnds, frameContents, svgPathFromStroke } from "./geometry";
+import { boundsOf, connectorEnds, frameContents, rotatedBounds, svgPathFromStroke } from "./geometry";
 import { DEFAULT_RADIUS, alignOf, fontSizeOf, shapePaint, shapePath, textBox, textColorOf } from "./shapes";
 
 export const FRAME_TITLE_HEIGHT = 26; // frame titles sit above the box (layer-preview.tsx)
@@ -176,7 +176,7 @@ export function contentBounds(ids: string[], layers: Map<string, Layer>): XYWH |
   for (const id of ids) {
     const l = layers.get(id);
     if (l?.type === LayerType.Frame) boxes.push({ ...l, y: l.y - FRAME_TITLE_HEIGHT, height: l.height + FRAME_TITLE_HEIGHT });
-    else if (isBox(l)) boxes.push(l);
+    else if (isBox(l)) boxes.push(rotatedBounds(l));
     else if (l?.type === LayerType.Connector) {
       const from = layers.get(l.from_id);
       const to = layers.get(l.to_id);
@@ -246,7 +246,11 @@ export async function renderSvg({ ids, layers, view, width, height, background, 
   const body = ids
     .map((id) => {
       const layer = layers.get(id);
-      return layer ? layerSvg(id, layer, layers, images) : "";
+      if (!layer) return "";
+      const svg = layerSvg(id, layer, layers, images);
+      if (isBox(layer) && layer.rotation)
+        return `<g transform="rotate(${layer.rotation} ${layer.x + layer.width / 2} ${layer.y + layer.height / 2})">${svg}</g>`;
+      return svg;
     })
     .join("");
   const bg = background

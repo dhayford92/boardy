@@ -27,6 +27,7 @@ export const LayerPreview = memo(function LayerPreview({ id, store, outline, edi
     style: outline ? { outline: `2px solid ${outline}`, outlineOffset: 2 } : undefined,
   };
 
+  const content = (() => {
   switch (layer.type) {
     case LayerType.Rectangle:
     case LayerType.Ellipse:
@@ -67,6 +68,11 @@ export const LayerPreview = memo(function LayerPreview({ id, store, outline, edi
     case LayerType.Connector:
       return <ConnectorShape id={id} layer={layer} store={store} selected={selected} common={common} />;
   }
+  })();
+  // Boxes are stored unrotated; rotation turns them around their centre (ADR-024).
+  if (isBox(layer) && layer.rotation)
+    return <g transform={`rotate(${layer.rotation} ${layer.x + layer.width / 2} ${layer.y + layer.height / 2})`}>{content}</g>;
+  return content;
 });
 
 /** Arrow between the current bounds of two layers; redraws when either endpoint moves. */

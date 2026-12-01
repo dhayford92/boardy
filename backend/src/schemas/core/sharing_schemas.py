@@ -81,6 +81,14 @@ class AssetDetailSchema(BaseSchema):
     status: AssetStatus
 
 
+class CopyAssetsSchema(BaseModel):
+    asset_ids: Annotated[list[UUID], Field(min_length=1, max_length=100)]
+
+
+class CopiedAssetsSchema(BaseModel):
+    assets: dict[str, str]  # source asset id -> new asset id on this board (copyable ones only)
+
+
 class AssetReadSchema(BaseModel):
     url: str  # presigned GET, short-lived
     expires_in: int

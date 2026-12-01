@@ -3,6 +3,35 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-023: Shape library, style fields and the properties panel (M5a)
+- **Date:** 2026-12-01
+- **Status:** accepted
+- **Decisions:**
+  - **One `shape` layer type with a `kind`** (triangle, diamond, hexagon, star, parallelogram,
+    cylinder, arrow, speech bubble) rather than a type per shape. Rectangle and ellipse keep
+    their own types, so existing documents need no migration. Geometry lives in
+    `lib/board/shapes.ts` (`shapePath`, `textBox`), shared by the canvas and the SVG renderer
+    (export, thumbnails), so the two can't drift apart. Hit-testing stays box-based.
+  - **Style fields are optional** on the layer's Y.Map, and absent means today's look: `stroke`,
+    `stroke_width`, `stroke_dash`, `fill_opacity` (shapes); `radius` (rectangles); `font_size`,
+    `bold`, `italic`, `align`, `text_color` (shapes, text, notes); `text` (a shape's label);
+    `size` (pen strokes). Old documents render unchanged. Setting a field back to its default
+    deletes it. `styleApplies()` decides which fields a layer takes, and `setStyle` /
+    `withStyle` share it.
+  - **Properties panel docked on the right** (user request), collapsible (remembered per
+    browser in localStorage), replacing the floating toolbar above the selection. It edits a
+    list of sample layers: the selection (written to the document), or with nothing selected
+    the active tool's defaults (fill, border, opacity, text style, pen colour and thickness,
+    connector colour), which new layers are created with. Sections appear only when they apply.
+    It moves left while the comments panel is open.
+  - Repeated changes of one control within 1 s (dragging a slider) merge into one undo step.
+  - One "Shapes" toolbar button opens the library (previews drawn by `shapePath`) and shows
+    the last shape picked. Shapes, like notes, get their label by double-click.
+  - The automatic font size for shape labels scales with the label area (12–28 px).
+- **Consequences:** Clients from before M5a ignore the new fields and the `shape` type (they
+  draw nothing for it). Everyone on a board should be on the same build. Rotation, grouping and
+  similar tools come in M5b.
+
 ## ADR-022: v1 roadmap M5–M11 (scope expansion)
 - **Date:** 2026-12-01
 - **Status:** accepted (decided by the user)

@@ -4,6 +4,21 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-01 (M5a: shape library + properties panel)
+- One "Shapes" toolbar button (Rectangle/Ellipse merged) opens a library of 10 shapes:
+  rectangle, ellipse, triangle, diamond, hexagon, star, parallelogram, cylinder, arrow, speech
+  bubble (ADR-023). Shapes take a text label (double-click).
+- Optional style fields: border colour/width/dash, fill opacity, corner radius, text size, bold,
+  italic, alignment, text colour, pen thickness. Old boards look the same. The export renderer
+  draws them all too.
+- Properties panel docked on the right, collapsible (remembered per browser). It edits the
+  selection, or the active tool's defaults (shape/note/text style, pen colour + thickness,
+  connector colour) when nothing is selected. It replaces the floating toolbar
+  (`selection-tools.tsx` removed) and moves left when comments are open.
+- Browser-verified: library menu with previews; a diamond created with a dashed dark border
+  from the tool defaults; label typed in; bold + 50% opacity; collapse/expand; the SVG export
+  contains the same fill-opacity, stroke, dash and bold label.
+
 ## 2026-12-01 (templates carry images)
 - Templates now include images (ADR-021). Migration `7_…_m4_template_assets`
   (`board_template_assets`). Save-as-template copies the board's images into the template.

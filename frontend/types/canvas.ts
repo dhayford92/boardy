@@ -47,8 +47,15 @@ export interface XYWH {
   height: number;
 }
 
-interface BaseLayer extends XYWH {
+/** Arrangement fields any layer may carry (ADR-024). */
+interface Arrangeable {
+  locked?: boolean; // can be selected (to unlock) but not moved, resized, edited, restyled or deleted
+  group_id?: string; // layers sharing one are selected, moved and aligned together
+}
+
+interface BaseLayer extends XYWH, Arrangeable {
   fill: string; // hex colour
+  rotation?: number; // degrees clockwise around the box centre (x/y/width/height stay unrotated)
 }
 
 /** Outline + fill transparency (shapes). Absent = no border, opaque fill. */
@@ -105,7 +112,7 @@ export interface ImageLayer extends BaseLayer {
   asset_id: string; // served via /assets/{id} (short-lived presigned redirect)
 }
 /** Arrow between two layers. No own geometry: drawn between the endpoints' current bounds. */
-export interface ConnectorLayer {
+export interface ConnectorLayer extends Arrangeable {
   type: LayerType.Connector;
   from_id: string;
   to_id: string;
@@ -125,6 +132,8 @@ export type Layer = BoxLayer | ConnectorLayer;
 
 export const isBox = (layer: Layer | undefined): layer is BoxLayer =>
   !!layer && layer.type !== LayerType.Connector;
+/** Frames hold other layers by geometry, so they stay axis-aligned. */
+export const canRotate = (layer: Layer | undefined): layer is BoxLayer => isBox(layer) && layer.type !== LayerType.Frame;
 
 export interface Camera {
   x: number;
@@ -149,6 +158,7 @@ export enum CanvasMode {
   Pencil,
   Connecting,
   Commenting, // click to place a comment pin
+  Rotating,
 }
 
 export type InsertableLayer = LayerType.Rectangle | LayerType.Ellipse | LayerType.Shape | LayerType.Text | LayerType.Note | LayerType.Frame;
@@ -159,7 +169,8 @@ export type CanvasState =
   | { mode: CanvasMode.SelectionNet; origin: Point; current: Point }
   | { mode: CanvasMode.Translating; current: Point; ids: string[] } // ids incl. frame contents
   | { mode: CanvasMode.Inserting; layerType: InsertableLayer; shapeKind?: ShapeKind }
-  | { mode: CanvasMode.Resizing; initialBounds: XYWH; corner: Side; initialPoints?: number[][] }
+  | { mode: CanvasMode.Resizing; initialBounds: XYWH; corner: Side; initialPoints?: number[][]; rotation?: number }
+  | { mode: CanvasMode.Rotating; id: string; center: Point }
   | { mode: CanvasMode.Pencil }
   | { mode: CanvasMode.Connecting; fromId: string | null; current: Point | null }
   | { mode: CanvasMode.Commenting };

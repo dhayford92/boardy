@@ -42,13 +42,9 @@ export function intersecting(order: string[], layers: Map<string, Layer>, a: Poi
   const rect = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
   return order.filter((id) => {
     const l = layers.get(id);
-    return (
-      isBox(l) &&
-      rect.x + rect.width > l.x &&
-      rect.x < l.x + l.width &&
-      rect.y + rect.height > l.y &&
-      rect.y < l.y + l.height
-    );
+    if (!isBox(l) || l.locked) return false; // locked layers are picked by clicking only
+    const b = rotatedBounds(l);
+    return rect.x + rect.width > b.x && rect.x < b.x + b.width && rect.y + rect.height > b.y && rect.y < b.y + b.height;
   });
 }
 
@@ -87,11 +83,60 @@ export function colorForUser(id: string): string {
 
 const contains = (b: XYWH, p: Point) => p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
 
+// ==== rotation (ADR-024): boxes are stored unrotated, rotated around their centre ==========
+
+export const centerOf = (b: XYWH): Point => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+
+export function rotatePoint(p: Point, c: Point, degrees: number): Point {
+  if (!degrees) return p;
+  const a = (degrees * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const dx = p.x - c.x;
+  const dy = p.y - c.y;
+  return { x: c.x + dx * cos - dy * sin, y: c.y + dx * sin + dy * cos };
+}
+
+export const rotationOf = (l: Layer | undefined): number => (isBox(l) ? (l.rotation ?? 0) : 0);
+
+/** Axis-aligned bounds of a (possibly rotated) box layer. */
+export function rotatedBounds(l: BoxLayer): XYWH {
+  const r = l.rotation ?? 0;
+  if (!r) return { x: l.x, y: l.y, width: l.width, height: l.height };
+  const c = centerOf(l);
+  const pts = [
+    { x: l.x, y: l.y },
+    { x: l.x + l.width, y: l.y },
+    { x: l.x + l.width, y: l.y + l.height },
+    { x: l.x, y: l.y + l.height },
+  ].map((p) => rotatePoint(p, c, r));
+  const xs = pts.map((p) => p.x);
+  const ys = pts.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/** Is `p` inside the layer's (rotated) box? */
+export function containsLayer(l: BoxLayer, p: Point): boolean {
+  return contains(l, rotatePoint(p, centerOf(l), -(l.rotation ?? 0)));
+}
+
+/** Resize a rotated box by dragging `corner` to `point` (canvas space), keeping the opposite
+ * corner fixed on screen. Works in the box's own (unrotated) frame, then re-centres. */
+export function resizeRotated(initial: XYWH, rotation: number, corner: Side, point: Point): XYWH {
+  if (!rotation) return resizeBounds(initial, corner, point);
+  const c0 = centerOf(initial);
+  const local = resizeBounds(initial, corner, rotatePoint(point, c0, -rotation));
+  const c1 = rotatePoint(centerOf(local), c0, rotation);
+  return { x: c1.x - local.width / 2, y: c1.y - local.height / 2, width: local.width, height: local.height };
+}
+
 /** Topmost box layer under a point (connectors have no area to hit). */
 export function hitTest(order: string[], layers: Map<string, Layer>, p: Point): string | undefined {
   for (let i = order.length - 1; i >= 0; i--) {
     const l = layers.get(order[i]);
-    if (isBox(l) && contains(l, p)) return order[i];
+    if (isBox(l) && containsLayer(l, p)) return order[i];
   }
   return undefined;
 }
@@ -134,7 +179,7 @@ export function selectionBounds(ids: string[], layers: Map<string, Layer>): XYWH
   const boxes: XYWH[] = [];
   for (const id of ids) {
     const l = layers.get(id);
-    if (isBox(l)) boxes.push(l);
+    if (isBox(l)) boxes.push(rotatedBounds(l));
     else if (l?.type === LayerType.Connector) {
       const from = layers.get(l.from_id);
       const to = layers.get(l.to_id);

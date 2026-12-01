@@ -12,7 +12,7 @@ never loses work.
 **Current state (2026-12-01):** M3 built (v0.2 scope): connectors, frames, images, board
 sharing (members + links), preview thumbnails, uploaded avatars (all tested and browser-verified).
 **M4 built (v0.3 scope):** export (PNG/SVG/PDF), comments, templates.
-**Next:** the v1 roadmap M5–M11 (ADR-022), starting with M5a (shape library + properties panel). M2 (realtime
+**In progress:** v1 roadmap M5–M11 (ADR-022). M5a (shape library + properties panel) done; M5b (editing tools) next. M2 (realtime
 canvas) and M1 (below) done. Self-hosted with `docker compose up`:
 accounts (email + optional GitHub/Google), workspaces with members/invites/roles, boards
 (create, rename, duplicate, delete, search, favourites, private/workspace visibility). Boards
