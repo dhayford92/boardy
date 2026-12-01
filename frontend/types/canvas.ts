@@ -98,6 +98,7 @@ export enum CanvasMode {
   Resizing,
   Pencil,
   Connecting,
+  Commenting, // click to place a comment pin
 }
 
 export type InsertableLayer = LayerType.Rectangle | LayerType.Ellipse | LayerType.Text | LayerType.Note | LayerType.Frame;
@@ -110,7 +111,8 @@ export type CanvasState =
   | { mode: CanvasMode.Inserting; layerType: InsertableLayer }
   | { mode: CanvasMode.Resizing; initialBounds: XYWH; corner: Side; initialPoints?: number[][] }
   | { mode: CanvasMode.Pencil }
-  | { mode: CanvasMode.Connecting; fromId: string | null; current: Point | null };
+  | { mode: CanvasMode.Connecting; fromId: string | null; current: Point | null }
+  | { mode: CanvasMode.Commenting };
 
 /** Ephemeral per-user state shared through Yjs awareness. `user.id/name` are set by the server. */
 export interface Presence {

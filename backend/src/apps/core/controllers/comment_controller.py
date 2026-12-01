@@ -133,8 +133,11 @@ class CommentController:
         return ThreadListSchema(data=await _threads(threads, auth.user_id, role))
 
     @staticmethod
-    async def create_thread(auth, board_id: UUID, body: CreateThreadSchema,
-                            request: Request) -> ThreadSchema:
+    async def create_thread(
+        auth, board_id: UUID, 
+        body: CreateThreadSchema,
+        request: Request
+    ) -> ThreadSchema:
         board, role, _ = await BoardAccessService.require(board_id, auth.user_id, BoardRole.COMMENTER)
         async with in_transaction():
             thread = await CommentThreadModel.create(

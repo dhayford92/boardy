@@ -6,7 +6,7 @@
  * off (`shouldReconnect: () => false`). Every (re)connect fetches a fresh ticket first.
  * Permanent close codes stop for good (ADR-013).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { getRealtimeTicket } from "@/lib/actions/realtime";
@@ -26,6 +26,8 @@ const PERMANENT: Record<number, string> = {
   4429: "You have too many boards open. Close some tabs and reload.",
 };
 const MAX_BACKOFF_MS = 10_000;
+/** Boardy's server → client event "comments on this board changed" (ADR-018). No payload. */
+const MESSAGE_COMMENTS_CHANGED = 100;
 
 export interface BoardConnection {
   doc: Y.Doc;
@@ -38,7 +40,16 @@ export interface BoardConnection {
 }
 
 /** Callers must key the component by board id: one doc per mounted board view. */
-export function useBoardConnection(boardId: string): BoardConnection {
+/**
+ * `onCommentsChanged` runs when the server says comments changed, and after every (re)connect
+ * (pings sent while we were offline are lost). Kept in a ref: changing it never reconnects.
+ */
+export function useBoardConnection(boardId: string, onCommentsChanged?: () => void): BoardConnection {
+  const commentsChanged = useRef(onCommentsChanged);
+  useEffect(() => {
+    commentsChanged.current = onCommentsChanged;
+  }, [onCommentsChanged]);
+
   const [{ doc, store, undoManager }] = useState(() => {
     const d = new Y.Doc();
     return {
@@ -92,10 +103,13 @@ export function useBoardConnection(boardId: string): BoardConnection {
           // server, which stamps verified identity on presence and enforces roles (ADR-013).
           disableBc: true,
         });
+        // y-websocket looks handlers up per message type; ours has no payload to read.
+        current.messageHandlers[MESSAGE_COMMENTS_CHANGED] = () => commentsChanged.current?.();
         current.on("status", ({ status: s }: { status: string }) => {
           if (s === "connected") {
             attempt = 0;
             setStatus({ kind: "connected" });
+            commentsChanged.current?.(); // catch up on anything missed while disconnected
           }
         });
         current.on("sync", (isSynced: boolean) => setSynced(isSynced));

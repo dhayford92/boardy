@@ -116,3 +116,43 @@ export interface ShareLinkPreview {
   role: BoardRole;
   created_by_name: string;
 }
+
+// ── Comments (ADR-018) ──────────────────────────────────────────────────────
+
+/** Canvas position; with `layer_id`, the pin follows that layer at offset (dx, dy). */
+export interface CommentAnchor {
+  x: number;
+  y: number;
+  layer_id?: string | null;
+  dx?: number | null;
+  dy?: number | null;
+}
+
+export interface CommentUser {
+  id: string;
+  full_name: string;
+  avatar_url: string | null;
+}
+
+export interface BoardComment {
+  id: string;
+  author: CommentUser;
+  body: string;
+  created_at: string;
+  edited_at: string | null;
+  can_edit: boolean;
+  can_delete: boolean;
+}
+
+export interface CommentThread {
+  id: string;
+  board_id: string;
+  anchor: CommentAnchor;
+  created_by: CommentUser;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: CommentUser | null;
+  comments: BoardComment[]; // oldest first, never empty
+}
+
+export type ThreadStatus = "open" | "resolved" | "all";

@@ -52,7 +52,7 @@ def test_thread_lifecycle(client, outbox):
 
     moved = client.patch(f"{CORE}/threads/{thread['id']}", headers=owner["headers"],
                          json={"anchor": {"x": 1, "y": 2}})
-    assert moved.json()["anchor"] == {"x": 1, "y": 2}
+    assert moved.json()["anchor"] == {"x": 1, "y": 2, "layer_id": None, "dx": None, "dy": None}
 
     resolved = client.patch(f"{CORE}/threads/{thread['id']}", headers=owner["headers"],
                             json={"resolved": True}).json()
