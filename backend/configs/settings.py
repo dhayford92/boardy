@@ -65,6 +65,10 @@ class Settings(BaseSettings):
                                                description="Keep an empty room before compacting")
     REALTIME_MAX_DOC_BYTES: int = Field(default=20_000_000, description="Soft limit (logged)")
     BOARD_PURGE_AFTER_DAYS: int = Field(default=30)
+    # Version history (ADR-029)
+    VERSION_AUTO_INTERVAL_SECONDS: float = Field(
+        default=1800.0, description="Auto-save a version of a board being edited this often")
+    VERSION_AUTO_KEEP: int = Field(default=50, description="Auto versions kept per board")
 
     # ── Email (pluggable: console | smtp | resend) ───────────────────────────
     MAIL_BACKEND: Literal["console", "smtp", "resend"] = Field(

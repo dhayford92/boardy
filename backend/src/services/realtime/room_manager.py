@@ -6,6 +6,9 @@ queued → a background loop flushes the queue every REALTIME_FLUSH_INTERVAL_SEC
 last connection leaves, after REALTIME_ROOM_GRACE_SECONDS the room is flushed, compacted into
 the snapshot and dropped.
 
+Version history (ADR-029): a room that received edits is auto-saved as a version when it closes,
+and at most every VERSION_AUTO_INTERVAL_SECONDS while it stays open.
+
 Single process by design (ADR-002/007, docs section 13): rooms live in this process's memory.
 
 WS close codes (the client reconnects only when a fresh ticket can fix it):
@@ -15,6 +18,7 @@ WS close codes (the client reconnects only when a fresh ticket can fix it):
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -34,6 +38,7 @@ from src.services.access.access_service import BoardAccessService
 from src.services.realtime import yprotocol
 from src.services.realtime.document_store import DocumentStore
 from src.services.realtime.ticket_service import Ticket
+from src.services.realtime.version_store import VersionStore
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +70,9 @@ class Room:
     pending: list[bytes] = field(default_factory=list)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)  # guards flush/compact/evict
     evict_task: asyncio.Task | None = None
+    # Version history: edits since the last saved version, and when that was (monotonic).
+    dirty: bool = False
+    last_version_at: float = field(default_factory=time.monotonic)
 
 
 class RoomManager:
@@ -94,6 +102,13 @@ class RoomManager:
                     await self.flush(room)
                 except Exception:  # noqa: BLE001 — one board must not stop the loop
                     logger.exception("Realtime flush failed for board %s", room.board_id)
+                if room.dirty and time.monotonic() - room.last_version_at >= settings.VERSION_AUTO_INTERVAL_SECONDS:
+                    await self._auto_save(room)
+
+    async def _auto_save(self, room: Room) -> None:
+        state = room.doc.get_update()  # synchronous: a consistent snapshot of the doc
+        self.mark_versioned(room.board_id)  # edits from here on count towards the next one
+        await VersionStore.auto_save(room.board_id, state)
 
     async def flush(self, room: Room) -> None:
         async with room.lock:
@@ -125,6 +140,9 @@ class RoomManager:
                                len(state), settings.REALTIME_MAX_DOC_BYTES)
             await DocumentStore.compact(room.board_id, state, room.folded_update_ids)
             room.folded_update_ids = []  # those rows are now inside the snapshot (deleted)
+            if room.dirty:
+                room.dirty = False
+                await VersionStore.auto_save(room.board_id, state)
         # Re-check under the load lock: a join may have attached to this room while we were
         # compacting. Dropping it then would orphan that socket's edits.
         async with self._load_lock:
@@ -212,6 +230,7 @@ class RoomManager:
                 except Exception as e:  # noqa: BLE001 — pycrdt raises on garbage
                     raise _BadPayload(str(e)) from None
                 room.pending.append(update)
+                room.dirty = True
                 await _broadcast(room, create_update_message(update), exclude=conn)
             else:
                 reply = handle_sync_message(message[1:], room.doc)  # STEP1 → STEP2 reply
@@ -249,6 +268,20 @@ class RoomManager:
             room.awareness[entry.client_id] = entry
             accepted.append(entry)
         return accepted
+
+    # ==== versions (called by the version controller) ==========================
+
+    def live_state(self, board_id: UUID) -> bytes | None:
+        """The open room's current document (newer than Postgres by up to a flush), or None."""
+        room = self.rooms.get(board_id)
+        return room.doc.get_update() if room else None
+
+    def mark_versioned(self, board_id: UUID) -> None:
+        """A version of the live state was just saved: the next auto-save waits for new edits."""
+        room = self.rooms.get(board_id)
+        if room:
+            room.dirty = False
+            room.last_version_at = time.monotonic()
 
     # ==== events (called by controllers) ======================================
 

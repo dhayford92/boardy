@@ -22,6 +22,7 @@ from src.apps.core.routers.client_board_sharing_router import router as client_s
 from src.apps.core.routers.client_board_sharing_router import (
     share_link_router as client_share_link_router,
 )
+from src.apps.core.routers.client_board_versions_router import router as client_versions_router
 from src.apps.core.routers.client_boards_router import router as client_boards_router
 from src.apps.core.routers.client_boards_router import template_router as client_template_router
 from src.apps.core.routers.client_comments_router import router as client_comments_router
@@ -37,3 +38,4 @@ app.include_router(client_share_link_router, prefix=API_V1)
 app.include_router(client_asset_router, prefix=API_V1)
 app.include_router(client_comments_router, prefix=API_V1)
 app.include_router(client_template_router, prefix=API_V1)
+app.include_router(client_versions_router, prefix=API_V1)

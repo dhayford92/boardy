@@ -15,6 +15,7 @@ ORM_MODELS = [
     "src.apps.core.models.board_model",
     "src.apps.core.models.board_favorite_model",
     "src.apps.core.models.board_document_model",
+    "src.apps.core.models.board_version_model",
     "src.apps.core.models.board_member_model",
     "src.apps.core.models.board_share_link_model",
     "src.apps.core.models.comment_model",

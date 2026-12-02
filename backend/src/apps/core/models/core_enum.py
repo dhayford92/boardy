@@ -25,3 +25,9 @@ class BoardVisibility(StrEnum):
 class AssetStatus(StrEnum):
     PENDING = "pending"  # upload URL issued, object not verified yet
     READY = "ready"      # object present, type/size verified
+
+
+class VersionKind(StrEnum):
+    AUTO = "auto"          # saved by the server (room closed / periodic); pruned past the cap
+    NAMED = "named"        # saved by an editor with a name; never pruned
+    RESTORE = "restore"    # the board just before a restore; never pruned
