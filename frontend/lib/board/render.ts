@@ -8,7 +8,8 @@
  */
 import { getStroke } from "perfect-freehand";
 import { LayerType, isBox, type Layer, type ShapedLayer, type XYWH } from "@/types/canvas";
-import { boundsOf, connectorEnds, frameContents, rotatedBounds, svgPathFromStroke } from "./geometry";
+import { LABEL_FONT_SIZE, LABEL_HEIGHT, capMarker, connectorBounds, connectorGeometry } from "./connector";
+import { boundsOf, frameContents, rotatedBounds, svgPathFromStroke } from "./geometry";
 import { DEFAULT_RADIUS, alignOf, fontSizeOf, shapePaint, shapePath, textBox, textColorOf } from "./shapes";
 
 export const FRAME_TITLE_HEIGHT = 26; // frame titles sit above the box (layer-preview.tsx)
@@ -97,6 +98,18 @@ function paintAttrs(layer: ShapedLayer): string {
   );
 }
 
+/** A connector's label: one line on a white pill, like the canvas. */
+function connectorLabel(label: string, mid: { x: number; y: number }): string {
+  const text = wrapText(label.replace(/\s+/g, " ").trim(), 384, LABEL_FONT_SIZE, 1)[0] ?? "";
+  if (!text) return "";
+  const w = textWidth(text, LABEL_FONT_SIZE) + 16;
+  return (
+    `<rect x="${mid.x - w / 2}" y="${mid.y - LABEL_HEIGHT / 2}" width="${w}" height="${LABEL_HEIGHT}" rx="6" fill="#ffffff" stroke="#e5e5e5"/>` +
+    `<text x="${mid.x}" y="${mid.y}" font-family="${esc(FONT)}" font-size="${LABEL_FONT_SIZE}" fill="#1f2937" text-anchor="middle"` +
+    ` dominant-baseline="central" xml:space="preserve">${esc(text)}</text>`
+  );
+}
+
 // ==== layers ==================================================================
 
 function layerSvg(id: string, layer: Layer, layers: Map<string, Layer>, images: Map<string, string>): string {
@@ -141,12 +154,24 @@ function layerSvg(id: string, layer: Layer, layers: Map<string, Layer>, images: 
       const from = layers.get(layer.from_id);
       const to = layers.get(layer.to_id);
       if (!isBox(from) || !isBox(to)) return "";
-      const { x1, y1, x2, y2 } = connectorEnds(from, to);
-      const marker = `a-${esc(id)}`;
+      const g = connectorGeometry(layer, from, to);
+      const markers: string[] = [];
+      const ref = (which: "s" | "e", cap: typeof g.startCap) => {
+        const m = capMarker(cap, g.width);
+        if (!m) return "";
+        const mid = `c${which}-${esc(id)}`;
+        markers.push(
+          `<marker id="${mid}" viewBox="0 0 10 10" refX="${m.refX}" refY="5" markerUnits="userSpaceOnUse" markerWidth="${m.size}" markerHeight="${m.size}" orient="auto-start-reverse">` +
+            `<path d="${m.path}" fill="${esc(layer.fill)}"/></marker>`,
+        );
+        return ` marker-${which === "s" ? "start" : "end"}="url(#${mid})"`;
+      };
+      const attrs = ref("s", g.startCap) + ref("e", g.endCap);
       return (
-        `<defs><marker id="${marker}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">` +
-        `<path d="M 0 0 L 10 5 L 0 10 z" fill="${esc(layer.fill)}"/></marker></defs>` +
-        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${esc(layer.fill)}" stroke-width="2" marker-end="url(#${marker})"/>`
+        (markers.length ? `<defs>${markers.join("")}</defs>` : "") +
+        `<path d="${g.d}" fill="none" stroke="${esc(layer.fill)}" stroke-width="${g.width}" stroke-linejoin="round"` +
+        `${g.dash ? ` stroke-dasharray="${g.dash}"` : ""}${attrs}/>` +
+        connectorLabel(layer.label ?? "", g.mid)
       );
     }
   }
@@ -181,8 +206,7 @@ export function contentBounds(ids: string[], layers: Map<string, Layer>): XYWH |
       const from = layers.get(l.from_id);
       const to = layers.get(l.to_id);
       if (isBox(from) && isBox(to)) {
-        const { x1, y1, x2, y2 } = connectorEnds(from, to);
-        boxes.push({ x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) });
+        boxes.push(connectorBounds(l, connectorGeometry(l, from, to)));
       }
     }
   }

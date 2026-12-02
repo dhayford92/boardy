@@ -10,11 +10,12 @@ interface ToolButtonProps {
   onClick: () => void;
   isActive?: boolean;
   isDisabled?: boolean;
+  side?: "right" | "top"; // tooltip side: the left toolbar uses right, the navigation bar top
 }
 
-export default function ToolButton({ label, icon: Icon, onClick, isActive, isDisabled }: ToolButtonProps) {
+export default function ToolButton({ label, icon: Icon, onClick, isActive, isDisabled, side = "right" }: ToolButtonProps) {
   return (
-    <Hint label={label} side="right" sideOffset={14}>
+    <Hint label={label} side={side} sideOffset={side === "right" ? 14 : 8}>
       <Button
         size="icon"
         variant="ghost"

@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { getStroke } from "perfect-freehand";
 import { EyeIcon, LoaderIcon, MessageSquareIcon, WifiOffIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Hint } from "@/components/ui/hint";
 import { useBoardConnection } from "@/hooks/use-board-connection";
 import { useRefreshComments, useThreads } from "@/hooks/use-comments";
 import { useLayerIds, useLayers, usePeers, useUndoState } from "@/hooks/use-board-store";
+import { useStoredFlag } from "@/hooks/use-stored-flag";
 import { useThumbnailSync } from "@/hooks/use-thumbnail-sync";
 import { useProfile } from "@/hooks/use-workspaces";
 import {
@@ -14,6 +15,7 @@ import {
   colorForUser,
   hitFrameTitle,
   hitTest,
+  hitTestAny,
   intersecting,
   pointerToCanvas,
   centerOf,
@@ -22,6 +24,10 @@ import {
   svgPathFromStroke,
 } from "@/lib/board/geometry";
 import { uploadImage } from "@/lib/board/upload";
+import { editText } from "@/lib/board/text";
+import { centerOn, clampZoom, fitCamera, stepZoom, visibleRect, zoomAt } from "@/lib/board/camera";
+import { findLayers } from "@/lib/board/find";
+import { GRID_SIZE, SNAP_DISTANCE, snapBox, snapPoint, snapTargets, snapValue, type Guide, type SnapTargets } from "@/lib/board/snap";
 import {
   CLIPBOARD_MIME,
   alignLayers,
@@ -56,20 +62,21 @@ import {
 } from "@/lib/board/mutations";
 import type { BoardDetail, CommentAnchor, CommentThread } from "@/lib/models";
 import { toast } from "sonner";
-import { CanvasMode, LayerType, ShapeKind, canRotate, isBox, isShaped, type Camera, type CanvasState, type Layer, type Point, type Side, type XYWH } from "@/types/canvas";
+import { CanvasMode, LayerType, ShapeKind, canRotate, isBox, isShaped, type Camera, type CanvasState, type Layer, type Point, type Presence, type Side, type XYWH } from "@/types/canvas";
 import CommentsLayer, { anchorPoint } from "./comments-layer";
 import CommentsPanel, { type PanelTab } from "./comments-panel";
 import ExportMenu from "./export-menu";
+import FindBar from "./find-bar";
 import Info from "./info";
 import { LayerPreview } from "./layers/layer-preview";
+import Navigation from "./navigation";
 import { CursorsPresence, Participants } from "./presence";
 import { SelectionBox } from "./selection-box";
 import PropertiesPanel, { type Arrange, type PropertyPatch } from "./properties-panel";
+import ShortcutSheet from "./shortcut-sheet";
 import Toolbar from "./toolbar";
 
 const CURSOR_THROTTLE_MS = 32;
-const MIN_ZOOM = 0.1;
-const MAX_ZOOM = 4;
 const CONNECTOR_COLOR = "#1f2937";
 
 /** Realtime board canvas. Key this component by board id (one Yjs doc per mount). */
@@ -96,13 +103,21 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   const [shapeStyle, setShapeStyle] = useState<StylePatch>({});
   const [pen, setPen] = useState({ fill: "#1f2937", size: 12 });
   const [connectorColor, setConnectorColor] = useState(CONNECTOR_COLOR);
-  const [propsCollapsed, setPropsCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem("boardy.properties.collapsed") === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [connectorStyle, setConnectorStyle] = useState<StylePatch>({}); // route, width, dash, caps (ADR-026)
+  const [propsCollapsed, setCollapsed] = useStoredFlag("boardy.properties.collapsed", false);
+  // Per-user view preferences (ADR-025): not part of the board.
+  const [showGrid, setShowGrid] = useStoredFlag("boardy.canvas.grid", true);
+  const [snapToGrid, setSnapToGrid] = useStoredFlag("boardy.canvas.snap", false);
+  const [showMinimap, setShowMinimap] = useStoredFlag("boardy.canvas.minimap", false);
+  const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const [guides, setGuides] = useState<Guide[]>([]);
+  // ==== find, shortcuts, follow (ADR-027) ====
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [following, setFollowing] = useState<string | null>(null); // a user id
+  const snapTargetsRef = useRef<SnapTargets | null>(null); // built once per drag
   const lastStyleEdit = useRef<{ key: string; at: number } | null>(null);
   const lastPointer = useRef<Point | null>(null); // paste goes where the pointer is
   const clipboard = useRef<ClipboardData | null>(null); // fallback when the system clipboard is unavailable
@@ -134,6 +149,11 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   useEffect(() => {
     provider?.awareness.setLocalStateField("selection", selection);
   }, [provider, selection]);
+  // What I'm looking at, for anyone following me. Trailing throttle: the last position always lands.
+  useEffect(() => {
+    const t = setTimeout(() => provider?.awareness.setLocalStateField("viewport", visibleRect(camera, viewport)), 80);
+    return () => clearTimeout(t);
+  }, [provider, camera, viewport]);
 
   const sendCursor = useCallback(
     (cursor: Point | null) => {
@@ -157,11 +177,9 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     if (!svg) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault(); // stop browser zoom/scroll; needs a non-passive native listener
+      setFollowing(null); // moving yourself ends follow mode
       if (e.ctrlKey || e.metaKey) {
-        setCamera((c) => {
-          const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, c.zoom * (1 - e.deltaY * 0.0015)));
-          return { zoom, x: e.clientX - ((e.clientX - c.x) * zoom) / c.zoom, y: e.clientY - ((e.clientY - c.y) * zoom) / c.zoom };
-        });
+        setCamera((c) => zoomAt(c, c.zoom * (1 - e.deltaY * 0.0015), { x: e.clientX, y: e.clientY }));
       } else {
         setCamera((c) => ({ ...c, x: c.x - e.deltaX, y: c.y - e.deltaY }));
       }
@@ -169,6 +187,109 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     svg.addEventListener("wheel", onWheel, { passive: false });
     return () => svg.removeEventListener("wheel", onWheel);
   }, []);
+
+  useEffect(() => {
+    const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight });
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  // ==== navigation (ADR-025) ================================================
+  /** Camera moves the user asked for: they end follow mode. */
+  const moveCamera = useCallback((next: Camera | ((c: Camera) => Camera)) => {
+    setFollowing(null);
+    setCamera(next);
+  }, []);
+  const zoomBy = useCallback(
+    (dir: 1 | -1) => moveCamera((c) => zoomAt(c, stepZoom(c.zoom, dir), { x: viewport.width / 2, y: viewport.height / 2 })),
+    [moveCamera, viewport],
+  );
+  const zoomReset = useCallback(() => moveCamera((c) => zoomAt(c, 1, { x: viewport.width / 2, y: viewport.height / 2 })), [moveCamera, viewport]);
+  /** Fit the given layers (everything when omitted) on screen; an empty board goes home. */
+  const fitTo = useCallback(
+    (ids?: string[]) => {
+      const b = computeSelectionBounds(ids ?? layerIds, layers);
+      moveCamera(b ? fitCamera(b, viewport) : { x: 0, y: 0, zoom: 1 });
+    },
+    [layerIds, layers, moveCamera, viewport],
+  );
+  const centerAt = useCallback((p: Point) => moveCamera((c) => centerOn(c, p, viewport)), [moveCamera, viewport]);
+
+  // Follow mode: show the followed person's view, scaled to my screen.
+  const followedPeer = following ? peers.find((p) => p.user?.id === following && p.viewport) : undefined;
+  const followedName = following ? (peers.find((p) => p.user?.id === following)?.user?.name ?? "Teammate") : "";
+  /** Their view scaled to my screen; null until they share one (or they run an older build). */
+  const cameraFor = useCallback(
+    (v: XYWH | undefined): Camera | null => {
+      if (!v || v.width <= 0 || v.height <= 0) return null;
+      const zoom = clampZoom(Math.min(viewport.width / v.width, viewport.height / v.height));
+      return { zoom, x: viewport.width / 2 - (v.x + v.width / 2) * zoom, y: viewport.height / 2 - (v.y + v.height / 2) * zoom };
+    },
+    [viewport],
+  );
+  const follow = (userId: string | null) => {
+    setFollowing(userId);
+    const next = userId ? cameraFor(peers.find((p) => p.user?.id === userId && p.viewport)?.viewport) : null;
+    if (next) setCamera(next);
+  };
+  // While following, every awareness change moves my camera to their view; stop if they leave.
+  useEffect(() => {
+    const awareness = provider?.awareness;
+    if (!awareness || !following) return;
+    const onChange = () => {
+      const theirs = [...awareness.getStates().entries()]
+        .filter(([clientId]) => clientId !== awareness.clientID)
+        .map(([, state]) => state as Partial<Presence>)
+        .filter((state) => state.user?.id === following);
+      if (theirs.length === 0) {
+        setFollowing(null);
+        toast.info("The person you were following left the board.");
+        return;
+      }
+      const next = cameraFor(theirs.find((state) => state.viewport)?.viewport);
+      if (next) setCamera(next);
+    };
+    awareness.on("change", onChange);
+    return () => awareness.off("change", onChange);
+  }, [cameraFor, following, provider]);
+
+  // Find: matches update live as the board changes; the camera moves only when the user asks.
+  const findMatches = useMemo(() => (findOpen ? findLayers(layerIds, layers, findQuery) : []), [findOpen, findQuery, layerIds, layers]);
+  const findCurrent = findMatches.length ? Math.min(findIndex, findMatches.length - 1) : -1;
+  const showLayer = useCallback(
+    (id: string) => {
+      const b = computeSelectionBounds([id], layers);
+      if (!b) return;
+      // Centre it; zoom out only if it doesn't fit, and never zoom in past where we are.
+      const fits = b.width * camera.zoom < viewport.width - 160 && b.height * camera.zoom < viewport.height - 160;
+      moveCamera(fits ? centerOn(camera, { x: b.x + b.width / 2, y: b.y + b.height / 2 }, viewport) : fitCamera(b, viewport, 120, camera.zoom));
+    },
+    [camera, layers, moveCamera, viewport],
+  );
+  const onFindQuery = (q: string) => {
+    setFindQuery(q);
+    setFindIndex(0);
+    const first = findLayers(layerIds, layers, q)[0];
+    if (first) showLayer(first);
+  };
+  const onFindStep = (dir: 1 | -1) => {
+    if (!findMatches.length) return;
+    const next = (findCurrent + dir + findMatches.length) % findMatches.length;
+    setFindIndex(next);
+    showLayer(findMatches[next]);
+  };
+
+  /** Snap targets for a gesture: what's on screen, minus what's moving. */
+  const beginSnapping = useCallback(
+    (exclude: string[]) => {
+      snapTargetsRef.current = snapTargets(layerIds, layers, new Set(exclude), visibleRect(camera, viewport));
+    },
+    [camera, layerIds, layers, viewport],
+  );
+  const endSnapping = () => {
+    snapTargetsRef.current = null;
+    if (guides.length) setGuides([]);
+  };
 
   // ==== actions ============================================================
   /** Run a discrete edit as its own undo step (captureTimeout is infinite; see the hook). */
@@ -276,7 +397,15 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       clipboard.current = data;
       e.clipboardData?.setData(CLIPBOARD_MIME, JSON.stringify(data));
       // Plain text for other apps: the words on the copied layers.
-      const words = data.layers.flatMap(([, l]) => (l.type === LayerType.Text || l.type === LayerType.Note ? [l.value] : isShaped(l) && l.text ? [l.text] : []));
+      const words = data.layers.flatMap(([, l]) =>
+        l.type === LayerType.Text || l.type === LayerType.Note
+          ? [l.value]
+          : isShaped(l) && l.text
+            ? [l.text]
+            : l.type === LayerType.Connector && l.label
+              ? [l.label]
+              : [],
+      );
       e.clipboardData?.setData("text/plain", words.join("\n"));
       e.preventDefault();
       if (cut) removeSelection();
@@ -317,6 +446,26 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         nudge(arrows[key][0] * step, arrows[key][1] * step);
         return;
       }
+      if (mod && key === "f") {
+        e.preventDefault(); // the browser's find can't see text drawn on the canvas
+        setFindOpen(true);
+        return;
+      }
+      if (e.key === "?") {
+        setShortcutsOpen(true);
+        return;
+      }
+      if (!mod && e.shiftKey && (e.code === "Digit1" || e.code === "Digit2")) {
+        e.preventDefault();
+        fitTo(e.code === "Digit2" && selection.length ? selection : undefined);
+        return;
+      }
+      if (mod && (key === "=" || key === "+" || key === "-" || key === "0")) {
+        e.preventDefault(); // the browser's own page zoom
+        if (key === "0") zoomReset();
+        else zoomBy(key === "-" ? -1 : 1);
+        return;
+      }
       if (mod && key === "a") {
         e.preventDefault();
         setSelected(layerIds.filter((id) => !layers.get(id)?.locked));
@@ -351,11 +500,13 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         setSelected([]);
         setEditingId(null);
         setCanvasState({ mode: CanvasMode.None });
+        setGuides([]);
+        setFollowing(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [removeSelection, undo, redo, readOnly, selection, nudge, layerIds, layers, duplicateSelection, ungroup, group, toggleLock]);
+  }, [removeSelection, undo, redo, readOnly, selection, nudge, layerIds, layers, duplicateSelection, ungroup, group, toggleLock, fitTo, zoomBy, zoomReset]);
 
   // ==== pointer state machine ===============================================
   const onBackgroundPointerDown = (e: React.PointerEvent) => {
@@ -384,7 +535,8 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       if (!readOnly) {
         let id: string | null = null;
         const kind = canvasState.shapeKind ?? ShapeKind.Triangle;
-        discrete(() => (id = insertLayer(doc, withStyle(newLayer(canvasState.layerType, point, fill, kind), shapeStyle))));
+        const at = snapToGrid && !(e.ctrlKey || e.metaKey) ? { x: snapValue(point.x), y: snapValue(point.y) } : point;
+        discrete(() => (id = insertLayer(doc, withStyle(newLayer(canvasState.layerType, at, fill, kind), shapeStyle))));
         if (id) setSelected([id]);
       }
       setCanvasState({ mode: CanvasMode.None });
@@ -419,9 +571,12 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       if (readOnly) return;
       // Frames carry the layers fully inside them, groups move together; locked layers stay put.
       const moving = movable(next);
-      if (moving.length) setCanvasState({ mode: CanvasMode.Translating, current: point, ids: moving });
+      if (moving.length) {
+        beginSnapping(moving);
+        setCanvasState({ mode: CanvasMode.Translating, origin: point, applied: { x: 0, y: 0 }, ids: moving, start: computeSelectionBounds(moving, layers) });
+      }
     },
-    [camera, canvasState.mode, editingId, layerIds, layers, movable, readOnly, selection, undoManager],
+    [beginSnapping, camera, canvasState.mode, editingId, layerIds, layers, movable, readOnly, selection, undoManager],
   );
 
   const onResizeStart = useCallback(
@@ -430,6 +585,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       undoManager.stopCapturing();
       const layer = layers.get(selection[0]);
       if (!isBox(layer) || layer.locked) return;
+      beginSnapping([selection[0]]);
       setCanvasState({
         mode: CanvasMode.Resizing,
         initialBounds,
@@ -438,7 +594,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         rotation: layer.rotation,
       });
     },
-    [layers, readOnly, selection, undoManager],
+    [beginSnapping, layers, readOnly, selection, undoManager],
   );
 
   const onRotateStart = useCallback(() => {
@@ -463,12 +619,34 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         setCanvasState({ ...canvasState, current: point });
         setSelected(intersecting(layerIds, layers, canvasState.origin, point));
         break;
-      case CanvasMode.Translating:
-        translateLayers(doc, canvasState.ids, point.x - canvasState.current.x, point.y - canvasState.current.y);
-        setCanvasState({ ...canvasState, current: point });
+      case CanvasMode.Translating: {
+        // Snap the total offset (guides first, then the grid); Ctrl/Cmd skips snapping.
+        let dx = point.x - canvasState.origin.x;
+        let dy = point.y - canvasState.origin.y;
+        let shown: Guide[] = [];
+        const targets = snapTargetsRef.current;
+        if (canvasState.start && targets && !(e.ctrlKey || e.metaKey)) {
+          const box = { ...canvasState.start, x: canvasState.start.x + dx, y: canvasState.start.y + dy };
+          const s = snapBox(box, targets, SNAP_DISTANCE / camera.zoom, snapToGrid ? GRID_SIZE : null);
+          dx += s.dx;
+          dy += s.dy;
+          shown = s.guides;
+        }
+        translateLayers(doc, canvasState.ids, dx - canvasState.applied.x, dy - canvasState.applied.y);
+        setCanvasState({ ...canvasState, applied: { x: dx, y: dy } });
+        if (shown.length || guides.length) setGuides(shown);
         break;
+      }
       case CanvasMode.Resizing: {
-        const next = resizeRotated(canvasState.initialBounds, canvasState.rotation ?? 0, canvasState.corner, point);
+        // Rotated boxes don't snap: their handles aren't on the axes the guides use.
+        let handle = point;
+        const targets = snapTargetsRef.current;
+        if (!canvasState.rotation && targets && !(e.ctrlKey || e.metaKey)) {
+          const s = snapPoint(point, targets, SNAP_DISTANCE / camera.zoom, snapToGrid ? GRID_SIZE : null);
+          handle = s.point;
+          if (s.guides.length || guides.length) setGuides(s.guides);
+        }
+        const next = resizeRotated(canvasState.initialBounds, canvasState.rotation ?? 0, canvasState.corner, handle);
         const { initialBounds: init, initialPoints } = canvasState;
         const points = initialPoints?.map(([x, y, p]) => [
           init.width ? (x * next.width) / init.width : x,
@@ -499,7 +677,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     if (canvasState.mode === CanvasMode.Connecting) {
       const target = hitTest(layerIds, layers, pointerToCanvas(e, camera));
       const from = canvasState.fromId;
-      if (from && target && target !== from) discrete(() => insertConnector(doc, from, target, connectorColor));
+      if (from && target && target !== from) discrete(() => insertConnector(doc, from, target, connectorColor, connectorStyle));
       setCanvasState({ mode: CanvasMode.Connecting, fromId: null, current: null }); // keep the tool
       return;
     }
@@ -512,13 +690,19 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       return; // stay in pencil mode for the next stroke
     }
     setCanvasState({ mode: CanvasMode.None });
+    endSnapping();
     undoManager.stopCapturing();
   };
 
   const onDoubleClick = useCallback(
     (id: string) => {
       const layer = layers.get(id);
-      const editable = layer?.type === LayerType.Text || layer?.type === LayerType.Note || layer?.type === LayerType.Frame || isShaped(layer);
+      const editable =
+        layer?.type === LayerType.Text ||
+        layer?.type === LayerType.Note ||
+        layer?.type === LayerType.Frame ||
+        layer?.type === LayerType.Connector || // its label
+        isShaped(layer);
       if (readOnly || !editable || layer?.locked) return;
       undoManager.stopCapturing(); // the editing session becomes one undo step
       setSelected([id]);
@@ -531,15 +715,25 @@ export default function Canvas({ board }: { board: BoardDetail }) {
   // onDoubleClick never fires: hit-test the topmost layer under the pointer instead.
   const onSvgDoubleClick = (e: React.MouseEvent) => {
     const p = pointerToCanvas(e, camera);
-    const hit = hitTest(layerIds, layers, p) ?? hitFrameTitle(layerIds, layers, p); // titles sit above the box
+    // Connectors count too (their line or label); titles sit above the frame's box.
+    const hit = hitTestAny(layerIds, layers, p, 6 / camera.zoom) ?? hitFrameTitle(layerIds, layers, p);
     if (hit) onDoubleClick(hit);
   };
 
-  // Text/notes edit `value`; frames edit their `title`; shapes their `text` label.
+  // Text/notes edit `value`; frames edit their `title`; shapes their `text`; connectors `label`.
+  // Notes, text and shape labels are Y.Text and arrive with `prev`: applied as a diff (ADR-028).
   const onTextChange = useCallback(
-    (id: string, text: string) => {
+    (id: string, text: string, prev?: string) => {
       const layer = layers.get(id);
-      updateLayer(doc, id, layer?.type === LayerType.Frame ? { title: text } : isShaped(layer) ? { text } : { value: text });
+      if (prev !== undefined && (isShaped(layer) || layer?.type === LayerType.Text || layer?.type === LayerType.Note)) {
+        editText(doc, id, isShaped(layer) ? "text" : "value", prev, text);
+        return;
+      }
+      updateLayer(
+        doc,
+        id,
+        layer?.type === LayerType.Frame ? { title: text } : isShaped(layer) ? { text } : layer?.type === LayerType.Connector ? { label: text } : { value: text },
+      );
     },
     [doc, layers],
   );
@@ -550,13 +744,13 @@ export default function Canvas({ board }: { board: BoardDetail }) {
     const box = { x: 0, y: 0, width: 120, height: 120 };
     if (canvasState.mode === CanvasMode.Pencil) return { title: "Pen", layer: { type: LayerType.Path, ...box, fill: pen.fill, size: pen.size, points: [] } };
     if (canvasState.mode === CanvasMode.Connecting)
-      return { title: "Connector", layer: { type: LayerType.Connector, from_id: "", to_id: "", fill: connectorColor } };
+      return { title: "Connector", layer: withStyle({ type: LayerType.Connector, from_id: "", to_id: "", fill: connectorColor }, connectorStyle) };
     if (canvasState.mode !== CanvasMode.Inserting || canvasState.layerType === LayerType.Frame) return null;
     const layer = withStyle(newLayer(canvasState.layerType, { x: 0, y: 0 }, fill, canvasState.shapeKind ?? ShapeKind.Triangle), shapeStyle);
     const names: Record<string, string> = { rectangle: "Rectangle", ellipse: "Ellipse", text: "Text", note: "Sticky note" };
     const name = layer.type === LayerType.Shape ? layer.kind.charAt(0).toUpperCase() + layer.kind.slice(1) : names[layer.type];
     return { title: `${name} (new)`, layer };
-  }, [canvasState, connectorColor, fill, pen, shapeStyle]);
+  }, [canvasState, connectorColor, connectorStyle, fill, pen, shapeStyle]);
 
   const selectedLayers = useMemo(() => selection.map((id) => layers.get(id)).filter((l): l is Layer => !!l), [selection, layers]);
 
@@ -566,7 +760,10 @@ export default function Canvas({ board }: { board: BoardDetail }) {
       if (selectedLayers.length === 0) {
         // Tool defaults: the next layer this tool creates gets them.
         if (canvasState.mode === CanvasMode.Pencil) setPen((p) => ({ fill: newFill ?? p.fill, size: style.size ?? p.size }));
-        else if (canvasState.mode === CanvasMode.Connecting) setConnectorColor((c) => newFill ?? c);
+        else if (canvasState.mode === CanvasMode.Connecting) {
+          if (newFill) setConnectorColor(newFill);
+          if (Object.keys(style).length) setConnectorStyle((cur) => ({ ...cur, ...style }));
+        }
         else {
           if (newFill) setFillColor(newFill);
           if (Object.keys(style).length) setShapeStyle((cur) => ({ ...cur, ...style }));
@@ -611,15 +808,6 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         : undefined,
     };
   }, [discrete, doc, group, layers, mergeableEdit, removeSelection, selectedLayers, selection, ungroup]);
-
-  const setCollapsed = useCallback((collapsed: boolean) => {
-    setPropsCollapsed(collapsed);
-    try {
-      localStorage.setItem("boardy.properties.collapsed", collapsed ? "1" : "0");
-    } catch {
-      // private mode / blocked storage: the panel just won't remember
-    }
-  }, []);
 
   const onImageChosen = async (file: File | undefined) => {
     if (!file || readOnly) return;
@@ -678,7 +866,34 @@ export default function Canvas({ board }: { board: BoardDetail }) {
           </>
         }
       />
-      <Participants peers={peers} me={me ? { id: me.id, name: me.full_name, color: myColor } : null} />
+      <Participants peers={peers} me={me ? { id: me.id, name: me.full_name, color: myColor } : null} following={following} onFollow={follow} />
+      {following && (
+        <>
+          {/* A frame in their colour around the screen while following. */}
+          <div className="pointer-events-none absolute inset-0 border-4" style={{ borderColor: followedPeer?.user?.color ?? "#2563eb" }} aria-hidden />
+          <div
+            role="status"
+            className="absolute top-16 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-white shadow-md"
+            style={{ backgroundColor: followedPeer?.user?.color ?? "#2563eb" }}
+          >
+            {followedPeer ? `Following ${followedName}` : `Waiting for ${followedName} to share their view…`}
+            <button type="button" className="rounded bg-white/20 px-1.5 text-xs hover:bg-white/30" onClick={() => setFollowing(null)}>
+              Stop (Esc)
+            </button>
+          </div>
+        </>
+      )}
+      {findOpen && (
+        <FindBar
+          query={findQuery}
+          onQuery={onFindQuery}
+          count={findMatches.length}
+          index={findCurrent}
+          onStep={onFindStep}
+          onClose={() => setFindOpen(false)}
+        />
+      )}
+      <ShortcutSheet open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <Toolbar
         canvasState={canvasState}
         setCanvasState={setCanvasState}
@@ -722,6 +937,24 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         />
       )}
       <ConnectionBanner status={status} synced={synced} readOnly={readOnly} />
+      <Navigation
+        camera={camera}
+        viewport={viewport}
+        layerIds={layerIds}
+        layers={layers}
+        onZoomIn={() => zoomBy(1)}
+        onZoomOut={() => zoomBy(-1)}
+        onZoomReset={zoomReset}
+        onFit={() => fitTo()}
+        onCenter={centerAt}
+        grid={showGrid}
+        onGrid={setShowGrid}
+        snap={snapToGrid}
+        onSnap={setSnapToGrid}
+        minimap={showMinimap}
+        onMinimap={setShowMinimap}
+        onShortcuts={() => setShortcutsOpen(true)}
+      />
 
       <svg
         ref={svgRef}
@@ -734,6 +967,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
         onDoubleClick={onSvgDoubleClick}
         onPointerLeave={() => sendCursor(null)}
       >
+        {showGrid && <GridBackground camera={camera} />}
         <g style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`, transformOrigin: "0 0" }}>
           {layerIds.map((id) => (
             <LayerPreview
@@ -779,11 +1013,39 @@ export default function Canvas({ board }: { board: BoardDetail }) {
               y1={draftFrom.y + draftFrom.height / 2}
               x2={connectDraft.current!.x}
               y2={connectDraft.current!.y}
-              stroke={CONNECTOR_COLOR}
+              stroke={connectorColor}
               strokeWidth={2 / camera.zoom}
               strokeDasharray={`${6 / camera.zoom} ${4 / camera.zoom}`}
             />
           )}
+          {findMatches.map((id, i) => {
+            const b = computeSelectionBounds([id], layers);
+            if (!b) return null;
+            const pad = 6 / camera.zoom;
+            return (
+              <rect
+                key={`find-${id}`}
+                className={i === findCurrent ? "pointer-events-none fill-amber-400/15 stroke-amber-500" : "pointer-events-none fill-none stroke-amber-400"}
+                strokeWidth={(i === findCurrent ? 3 : 1.5) / camera.zoom}
+                x={b.x - pad}
+                y={b.y - pad}
+                width={b.width + pad * 2}
+                height={b.height + pad * 2}
+                rx={4 / camera.zoom}
+              />
+            );
+          })}
+          {guides.map((g, i) => (
+            <line
+              key={i}
+              className="pointer-events-none stroke-pink-500"
+              strokeWidth={1 / camera.zoom}
+              x1={g.axis === "x" ? g.at : g.from}
+              x2={g.axis === "x" ? g.at : g.to}
+              y1={g.axis === "x" ? g.from : g.at}
+              y2={g.axis === "x" ? g.to : g.at}
+            />
+          ))}
           <CursorsPresence peers={peers} camera={camera} />
         </g>
       </svg>
@@ -810,7 +1072,7 @@ export default function Canvas({ board }: { board: BoardDetail }) {
           activeId={activeThread}
           onFocus={(t: CommentThread) => {
             const p = anchorPoint(t.anchor, layers);
-            setCamera((c) => ({ ...c, x: window.innerWidth / 2 - p.x * c.zoom, y: window.innerHeight / 2 - p.y * c.zoom }));
+            centerAt(p);
             setCommentDraft(null);
             setActiveThread(t.id);
           }}
@@ -840,6 +1102,24 @@ function ConnectionBanner({ status, synced, readOnly }: { status: ReturnType<typ
       <Icon className={spinning ? "size-4 animate-spin" : "size-4"} />
       {text}
     </div>
+  );
+}
+
+/** Dot grid in screen space, aligned to canvas multiples of GRID_SIZE. At low zoom it shows
+ * every 5th line instead, so the dots never get denser than about 12 px apart. */
+function GridBackground({ camera }: { camera: Camera }) {
+  const id = useId();
+  let step = GRID_SIZE * camera.zoom;
+  while (step < 12) step *= 5;
+  return (
+    <>
+      <defs>
+        <pattern id={id} patternUnits="userSpaceOnUse" width={step} height={step} x={camera.x - step / 2} y={camera.y - step / 2}>
+          <circle cx={step / 2} cy={step / 2} r={1} className="fill-neutral-300 dark:fill-neutral-700" />
+        </pattern>
+      </defs>
+      <rect width="100%" height="100%" fill={`url(#${id})`} className="pointer-events-none" />
+    </>
   );
 }
 

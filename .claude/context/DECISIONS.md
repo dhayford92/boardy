@@ -3,6 +3,142 @@
 > Architecture Decision Records. Append a new entry whenever a non-obvious choice is made
 > (or reversed). Newest first. Never rewrite history — supersede with a new entry.
 
+## ADR-028: Collaborative text with Y.Text (M5d2)
+- **Date:** 2026-12-02
+- **Status:** accepted. Supersedes ADR-014's "text is a plain string".
+- **Decisions:**
+  - Note and text `value` and shape `text` are `Y.Text` under the same keys. New layers are
+    created with Y.Text. Existing strings (older boards, paste, server-built templates) are
+    upgraded on the first edit (`editText`): the string is replaced by a Y.Text with the same
+    content. If two people upgrade the same string at once, the map key is last-writer-wins
+    for that one moment, as before.
+  - Readers are unchanged: `Y.Map.toJSON()` returns Y.Text as a string, so BoardStore,
+    renderers, export, find, clipboard and older clients still see strings. `BoardStore`
+    already observes deeply, so edits inside a Y.Text re-render that layer.
+  - The editor sends **diffs, not values**: each input is diffed (common prefix/suffix)
+    against what that editor last showed, and applied as one delete + insert, with positions
+    clamped. An editor that hasn't seen a remote edit yet therefore doesn't erase it.
+  - **Remote edits appear while typing:** when the value changes, the editor reads the caret
+    offset, rewrites its text and moves the caret past edits made before it
+    (`transformOffset`). Our own keystrokes echoing back are skipped. The editable element is
+    `contenteditable="plaintext-only"` and is written with `textContent` (newlines stay
+    `
+`, shown via `pre-wrap`). Text and caret are read with one model, where text nodes,
+    `<br>` and blocks map to `
+`, so offsets match the stored string.
+  - During IME composition, remote edits are held back (rewriting the DOM would break the
+    composition) and applied at `compositionend`.
+  - Frame titles and connector labels stay plain strings (short, single line).
+  - Undo: one typing session is one undo step, as before. UndoManager already covers nested
+    types.
+- **Consequences:** An older client editing a note writes a plain string over the Y.Text (last
+  writer wins); the next edit from a new client upgrades it again. The backend reads only image
+  `asset_id`s from documents, so it's unaffected. Not covered: rich formatting inside text.
+  Per-span styles would be a later Y.Text attribute change.
+
+## ADR-027: M5d plan; find on board, shortcut sheet, follow mode (M5d1)
+- **Date:** 2026-12-02
+- **Status:** accepted
+- **Decisions (plan, agreed with the user):**
+  - M5d ships in three parts: **M5d1** find + shortcut sheet + follow mode (client only),
+    **M5d2** `Y.Text`, **M5d3** version history + restore.
+  - `Y.Text` covers sticky notes, text layers and shape labels (everything edited in the
+    multi-line editor), stored under the existing keys (`value` / `text`). `Y.Map.toJSON`
+    turns `Y.Text` into a string, so renderers, export and older clients keep reading it.
+    Existing strings are upgraded the first time someone edits them. Frame titles and connector
+    labels stay plain strings.
+  - Version history is **editors only** (list, preview, name, restore). Restore is a
+    **normal live edit**: nobody is disconnected and the restorer can undo it. A "Before
+    restore" version is saved first. Auto versions are saved when a room closes and at most
+    every 30 min while editing; up to 50 auto versions are kept per board, and named versions
+    are never pruned.
+- **Decisions (M5d1):**
+  - **Find** (Ctrl/Cmd+F, overriding the browser's find, which can't see canvas text):
+    case-insensitive substring search over note/text values, shape labels, frame titles and
+    connector labels. Results are in reading order: rows (tops within 40 px of a row's first
+    item), left to right. All matches are outlined in amber, the current one stronger.
+    Typing jumps to the first match; Enter / Shift+Enter step. The camera centres the match,
+    zooming out only if it doesn't fit and never zooming in. Matches update live as the board
+    changes, but the camera only moves when the user asks.
+  - **Shortcut sheet:** `?` or the keyboard button in the navigation bar opens a dialog listing
+    the canvas shortcuts. `shortcut-sheet.tsx` has to be kept in sync with the key handler by
+    hand.
+  - **Follow mode:** every client shares its visible canvas rectangle in awareness
+    (`viewport`, trailing 80 ms throttle). Clicking a person's avatar follows them: my camera
+    fits their rectangle to my screen on each awareness change (a subscription, not an
+    effect). Any camera move of my own (scroll, zoom, fit, minimap, find, comment focus) or
+    Esc stops it, as does clicking the avatar again or the person leaving (toast). While
+    following, a frame in their colour surrounds the screen and a banner shows "Following
+    <name> · Stop". Clients without `viewport` (older builds) show "Waiting for <name> to
+    share their view…".
+- **Consequences:** Awareness messages now also carry the viewport (about 60 bytes, sent only
+  when the camera moves). No document changes.
+
+## ADR-026: Connector styles and labels (M5c2)
+- **Date:** 2026-12-02
+- **Status:** accepted
+- **Decisions:**
+  - New optional fields on connector layers: `route` (`straight` | `elbow` | `curved`),
+    `stroke_width`, `stroke_dash` (same names and dash pattern as shape borders), `start_cap` /
+    `end_cap` (`none` | `arrow` | `dot`) and `label` (one line, up to 80 characters). When
+    absent they give the pre-M5c look: straight, 2 px, solid, no start cap, arrow at the end.
+  - **Endpoints stay centre-to-edge; per-side anchors are out of scope** (decided with the
+    user). Straight lines run between the centres, clipped at the box edges. Elbow and curved
+    lines leave from the middle of the facing sides, along the axis with the larger gap
+    between the boxes. An elbow bends once at the halfway point, and a curve is a cubic with
+    tangents along that axis. If the boxes overlap, both fall back to straight. Endpoints use
+    the unrotated box, as before (ADR-024).
+  - Caps are SVG markers in canvas units (`markerUnits=userSpaceOnUse`), sized 10 + 2×width
+    (14 at 2 px, the old size). Arrows pull the line back by 0.8× their size, so thick lines
+    don't poke through the tip and the tip lands on the box edge.
+  - The label is a white pill at the line's midpoint (the elbow's middle segment, the curve at
+    t = 0.5). Double-click the line or the label to edit; Enter or Escape commits. Double-click
+    hit-testing now includes connectors (`hitTestAny`: within 6 screen px of the line, or on
+    the label). Selection and export bounds include the label.
+  - All geometry lives in `lib/board/connector.ts`, which the canvas, the export/thumbnail
+    renderer, selection bounds and hit tests share. `dashArray` moved there from `shapes.ts`
+    (re-exported) to avoid an import cycle.
+  - The properties panel's **Line** section (route, width, style, start, end) edits the
+    selection, or the connector tool's defaults when nothing is selected. Stroke width and
+    dash are shared field names, so a mixed selection's Border width also sets its
+    connectors' width.
+- **Consequences:** As with ADR-023/024, older clients ignore the new fields and draw every
+  connector as a straight 2 px arrow without its label. Everyone on a board should run the same
+  build.
+
+## ADR-025: Grid, snapping, smart guides and navigation (M5c1)
+- **Date:** 2026-12-02
+- **Status:** accepted
+- **Decisions:**
+  - M5c is split in two: **M5c1** (this ADR: grid, snapping, guides, zoom controls, fit,
+    minimap, all client-side) and **M5c2** (connector styles + labels: new document fields).
+  - **Grid, snap and minimap are per-user view preferences** in localStorage
+    (`boardy.canvas.grid|snap|minimap`), not board state. This deliberately does not use the
+    Yjs `meta` map that ARCHITECTURE.md §5 reserved for grid settings: one person's toggle
+    shouldn't change everyone's view, and viewers can still use it. Grid default on, snap
+    and minimap default off.
+  - Grid: a 20 px dot grid drawn in screen space (an SVG pattern aligned to the camera). When
+    dots would be under 12 px apart it shows every 5th dot. It isn't exported.
+  - **Snapping:** smart guides are always on; snap-to-grid is a toggle. While moving, the
+    selection's left/centre/right and top/middle/bottom snap to the same lines on box layers
+    that are on screen and not moving, within 6 screen px, and the matching lines are drawn in
+    pink. A guide beats the grid. Otherwise the grid snaps the selection's top-left. Resize
+    snaps the dragged handle the same way (rotated layers don't snap). New layers snap their
+    top-left to the grid. Holding **Ctrl/Cmd** during the gesture turns snapping off (Alt was
+    rejected: it opens the window menu on Windows). Snap targets are built once per drag.
+  - Moves are now tracked as a total offset from the gesture origin, not as per-event deltas,
+    so snapping can adjust the total (`CanvasState.Translating` holds origin/applied/start).
+  - **Navigation:** a bar at the bottom left, beside the tool column (the right side holds the
+    properties and comments panels): zoom −/+ through fixed steps (10–400%), the % label
+    resets to 100%, fit to content, grid/snap/minimap toggles. Shortcuts: Shift+1 fit all,
+    Shift+2 fit selection, Ctrl/Cmd+= / − zoom, Ctrl/Cmd+0 100% (overriding browser zoom on
+    the board page). Fit uses 96 px padding and stops at 200%.
+  - **Minimap** (200×140): every box layer as its bounding box plus the visible area, scaled to
+    the content bounds joined with the viewport. Click or drag to centre the camera there.
+- **Consequences:** No document changes, so no compatibility concerns. Snap targets only
+  cover what's on screen, so you can't align to an off-screen layer while dragging (same as
+  Figma).
+
 ## ADR-024: Editing tools: clipboard, lock, groups, align/distribute, rotation (M5b)
 - **Date:** 2026-12-01
 - **Status:** accepted

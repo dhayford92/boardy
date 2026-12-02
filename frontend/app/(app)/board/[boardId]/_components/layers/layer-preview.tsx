@@ -1,10 +1,12 @@
 "use client";
-import { memo, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { getStroke } from "perfect-freehand";
 import { useLayer } from "@/hooks/use-board-store";
-import { connectorEnds, svgPathFromStroke } from "@/lib/board/geometry";
+import { LABEL_FONT_SIZE, LABEL_HEIGHT, LABEL_MAX_LENGTH, capMarker, connectorGeometry } from "@/lib/board/connector";
+import { svgPathFromStroke } from "@/lib/board/geometry";
 import { DEFAULT_RADIUS, alignOf, fontSizeOf, shapePaint, shapePath, textBox, textColorOf } from "@/lib/board/shapes";
 import type { BoardStore } from "@/lib/board/store";
+import { caretOffset, readText, setCaret, transformOffset } from "@/lib/board/text";
 import { LayerType, isBox, type ConnectorLayer, type Layer, type ShapedLayer, type XYWH } from "@/types/canvas";
 
 interface LayerPreviewProps {
@@ -14,7 +16,8 @@ interface LayerPreviewProps {
   editing: boolean;
   selected: boolean; // connectors draw thicker when selected (boxes get the selection box)
   onPointerDown: (e: React.PointerEvent, id: string) => void;
-  onTextChange: (id: string, value: string) => void;
+  /** `prev` is set for collaborative (Y.Text) fields: the edit is applied as a diff. */
+  onTextChange: (id: string, value: string, prev?: string) => void;
   onEditEnd: () => void;
 }
 
@@ -32,12 +35,12 @@ export const LayerPreview = memo(function LayerPreview({ id, store, outline, edi
     case LayerType.Rectangle:
     case LayerType.Ellipse:
     case LayerType.Shape:
-      return <ShapedShape layer={layer} editing={editing} common={common} onChange={(v) => onTextChange(id, v)} onEditEnd={onEditEnd} />;
+      return <ShapedShape layer={layer} editing={editing} common={common} onChange={(v, prev) => onTextChange(id, v, prev)} onEditEnd={onEditEnd} />;
     case LayerType.Path:
       return <PathShape layer={layer} {...common} />;
     case LayerType.Text:
     case LayerType.Note:
-      return <TextShape layer={layer} editing={editing} common={common} onChange={(v) => onTextChange(id, v)} onEditEnd={onEditEnd} />;
+      return <TextShape layer={layer} editing={editing} common={common} onChange={(v, prev) => onTextChange(id, v, prev)} onEditEnd={onEditEnd} />;
     case LayerType.Frame:
       return (
         <g {...common}>
@@ -66,7 +69,18 @@ export const LayerPreview = memo(function LayerPreview({ id, store, outline, edi
         />
       );
     case LayerType.Connector:
-      return <ConnectorShape id={id} layer={layer} store={store} selected={selected} common={common} />;
+      return (
+        <ConnectorShape
+          id={id}
+          layer={layer}
+          store={store}
+          selected={selected}
+          editing={editing}
+          common={common}
+          onChange={(v) => onTextChange(id, v)}
+          onEditEnd={onEditEnd}
+        />
+      );
   }
   })();
   // Boxes are stored unrotated; rotation turns them around their centre (ADR-024).
@@ -75,45 +89,120 @@ export const LayerPreview = memo(function LayerPreview({ id, store, outline, edi
   return content;
 });
 
-/** Arrow between the current bounds of two layers; redraws when either endpoint moves. */
+/** Line between the current bounds of two layers (styles ADR-026); redraws when either end moves. */
 function ConnectorShape({
   id,
   layer,
   store,
   selected,
+  editing,
   common,
+  onChange,
+  onEditEnd,
 }: {
   id: string;
   layer: ConnectorLayer;
   store: BoardStore;
   selected: boolean;
+  editing: boolean;
   common: { onPointerDown: (e: React.PointerEvent) => void; style?: React.CSSProperties };
+  onChange: (value: string) => void;
+  onEditEnd: () => void;
 }) {
   const from = useLayer(store, layer.from_id);
   const to = useLayer(store, layer.to_id);
   if (!isBox(from) || !isBox(to)) return null; // endpoint deleted by someone else, mid-sync
-  const { x1, y1, x2, y2 } = connectorEnds(from, to);
-  const markerId = `arrow-${id}`; // unique per connector: no duplicate DOM ids
+  const g = connectorGeometry(layer, from, to);
+  const start = capMarker(g.startCap, g.width);
+  const end = capMarker(g.endCap, g.width);
+  const startId = `cap-s-${id}`; // unique per connector: no duplicate DOM ids
+  const endId = `cap-e-${id}`;
   return (
     <g onPointerDown={common.onPointerDown}>
       <defs>
-        <marker id={markerId} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill={layer.fill} />
-        </marker>
+        {[start && ([startId, start] as const), end && ([endId, end] as const)].map(
+          (m) =>
+            m && (
+              <marker key={m[0]} id={m[0]} viewBox="0 0 10 10" refX={m[1].refX} refY="5" markerUnits="userSpaceOnUse" markerWidth={m[1].size} markerHeight={m[1].size} orient="auto-start-reverse">
+                <path d={m[1].path} fill={layer.fill} />
+              </marker>
+            ),
+        )}
       </defs>
       {/* wide transparent stroke = comfortable hit area for a thin line */}
-      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="transparent" strokeWidth={14} />
-      <line
-        x1={x1}
-        y1={y1}
-        x2={x2}
-        y2={y2}
+      <path d={g.d} fill="none" stroke="transparent" strokeWidth={Math.max(14, g.width + 10)} />
+      <path
+        d={g.d}
+        fill="none"
         stroke={layer.fill}
-        strokeWidth={selected ? 4 : 2}
-        markerEnd={`url(#${markerId})`}
+        strokeWidth={selected ? g.width + 2 : g.width}
+        strokeDasharray={g.dash}
+        strokeLinejoin="round"
+        markerStart={start ? `url(#${startId})` : undefined}
+        markerEnd={end ? `url(#${endId})` : undefined}
         style={common.style}
       />
+      {(layer.label || editing) && (
+        <ConnectorLabel x={g.mid.x} y={g.mid.y} value={layer.label ?? ""} editing={editing} onChange={onChange} onEditEnd={onEditEnd} />
+      )}
     </g>
+  );
+}
+
+/** One line of text on a pill at the middle of a connector. The wrapper ignores the pointer so
+ * only the pill itself is clickable (it selects the connector, like the line). */
+function ConnectorLabel({
+  x,
+  y,
+  value,
+  editing,
+  onChange,
+  onEditEnd,
+}: {
+  x: number;
+  y: number;
+  value: string;
+  editing: boolean;
+  onChange: (value: string) => void;
+  onEditEnd: () => void;
+}) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (ref.current && !editing && ref.current.innerText !== value) ref.current.innerText = value;
+  }, [value, editing]);
+  useEffect(() => {
+    if (editing && ref.current) {
+      ref.current.focus();
+      document.getSelection()?.selectAllChildren(ref.current);
+    }
+  }, [editing]);
+  const W = 400;
+  return (
+    <foreignObject x={x - W / 2} y={y - LABEL_HEIGHT / 2} width={W} height={LABEL_HEIGHT} className="overflow-visible">
+      <div className="pointer-events-none flex h-full items-center justify-center">
+        <span
+          ref={ref}
+          role="textbox"
+          aria-label="Connector label"
+          contentEditable={editing}
+          suppressContentEditableWarning
+          onInput={(e) => {
+            const text = e.currentTarget.innerText.replace(/\s+/g, " ");
+            onChange(text.slice(0, LABEL_MAX_LENGTH));
+          }}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Escape" || e.key === "Enter") {
+              e.preventDefault(); // single line
+              e.currentTarget.blur();
+              onEditEnd();
+            }
+          }}
+          className="pointer-events-auto max-w-full min-w-6 truncate rounded-md border border-neutral-200 bg-white px-2 leading-[22px] text-neutral-800 outline-none"
+          style={{ fontSize: LABEL_FONT_SIZE, whiteSpace: "nowrap", cursor: editing ? "text" : "default" }}
+        />
+      </div>
+    </foreignObject>
   );
 }
 
@@ -185,7 +274,7 @@ function ShapedShape({
   layer: ShapedLayer;
   editing: boolean;
   common: { onPointerDown: (e: React.PointerEvent) => void; style?: React.CSSProperties };
-  onChange: (value: string) => void;
+  onChange: (value: string, prev: string) => void;
   onEditEnd: () => void;
 }) {
   const paint = shapePaint(layer);
@@ -217,7 +306,7 @@ function TextShape({
   layer: Extract<Layer, { type: LayerType.Text | LayerType.Note }>;
   editing: boolean;
   common: { onPointerDown: (e: React.PointerEvent) => void; style?: React.CSSProperties };
-  onChange: (value: string) => void;
+  onChange: (value: string, prev: string) => void;
   onEditEnd: () => void;
 }) {
   const isNote = layer.type === LayerType.Note;
@@ -239,8 +328,10 @@ function TextShape({
   );
 }
 
-/** Editable, styled text in a box (notes, text, shape labels). Keeps the DOM in sync with remote
- * edits but never clobbers the caret while the local user types. Rendered as text, never HTML. */
+/** Editable, styled text in a box (notes, text, shape labels). Rendered as text, never HTML.
+ * The text is collaborative (ADR-028): each keystroke is sent as a diff against what this editor
+ * last showed (`shown`), and other people's edits are merged into the DOM while typing, with the
+ * caret moved past them, so nobody's typing overwrites anyone else's. */
 function RichText({
   box,
   layer,
@@ -255,13 +346,28 @@ function RichText({
   value: string;
   editing: boolean;
   ariaLabel: string;
-  onChange: (value: string) => void;
+  onChange: (value: string, prev: string) => void;
   onEditEnd: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const shown = useRef<string | null>(null); // the text the DOM holds, as last synced
+  const composing = useRef(false); // IME composition: rewriting the DOM now would break it
+  const latest = useRef(value);
+  /** Show `latest` in the DOM, keeping the caret where it was relative to the text. */
+  const sync = useCallback(() => {
+    const el = ref.current;
+    const next = latest.current;
+    if (!el || shown.current === next || composing.current) return; // own echo, or mid-IME
+    const caret = document.activeElement === el ? caretOffset(el) : null;
+    const before = shown.current ?? "";
+    el.textContent = next; // a newline stays a text newline (white-space: pre-wrap)
+    shown.current = next;
+    if (caret !== null) setCaret(el, transformOffset(caret, before, next));
+  }, []);
   useEffect(() => {
-    if (ref.current && !editing && ref.current.innerText !== value) ref.current.innerText = value;
-  }, [value, editing]);
+    latest.current = value;
+    sync();
+  }, [value, sync]);
   useEffect(() => {
     if (editing && ref.current) {
       ref.current.focus();
@@ -278,9 +384,19 @@ function RichText({
         ref={ref}
         role="textbox"
         aria-label={ariaLabel}
-        contentEditable={editing}
+        contentEditable={editing ? "plaintext-only" : false}
         suppressContentEditableWarning
-        onInput={(e) => onChange(e.currentTarget.innerText)}
+        onCompositionStart={() => (composing.current = true)}
+        onCompositionEnd={() => {
+          composing.current = false;
+          sync(); // remote edits held back during composition (the last input came before this)
+        }}
+        onInput={(e) => {
+          const next = readText(e.currentTarget);
+          const prev = shown.current ?? "";
+          shown.current = next;
+          if (next !== prev) onChange(next, prev);
+        }}
         onKeyDown={(e) => {
           e.stopPropagation(); // typing must not trigger canvas shortcuts (Delete, Ctrl+Z, ...)
           if (e.key === "Escape") {

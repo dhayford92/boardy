@@ -4,6 +4,63 @@
 > (feature, model, endpoint, integration, migration). Dates are absolute (YYYY-MM-DD).
 > Add an entry in the same task that made the change.
 
+## 2026-12-02 (M5d2: collaborative text)
+- Sticky notes, text layers and shape labels are now `Y.Text`: people typing in the same note
+  at once merge instead of overwriting each other, and remote edits show up while you type,
+  with your caret kept in place (ADR-028). Older strings upgrade on first edit.
+- New `lib/board/text.ts` (`diffText`, `editText`, caret helpers, `transformOffset`). The editor
+  is `contenteditable="plaintext-only"`. `onTextChange` takes `prev` for collaborative fields.
+- Verified: tsc, eslint and `next build` pass. Scripted Yjs checks with two real docs: lazy
+  upgrade, `toJSON` still a string, concurrent inserts in one note both survive, a stale editor
+  doesn't erase a remote edit, BoardStore re-renders on nested text edits, diff and caret
+  transforms. **Not browser-verified** (no Docker): caret behaviour under real typing,
+  plaintext-only newlines across browsers and IME input still need a browser check.
+
+## 2026-12-02 (M5d1: find, shortcut sheet, follow mode)
+- M5d is planned in three parts (ADR-027): Y.Text and version history decisions recorded.
+- Find on board (Ctrl/Cmd+F): live matches across notes, text, shape labels, frame titles and
+  connector labels, amber highlights, Enter / Shift+Enter to step, camera centres each match.
+- Keyboard shortcut sheet (`?` or the navigation bar's keyboard button).
+- Follow mode: click an avatar to follow that person's view. Your own camera moves or Esc stop
+  it. A coloured frame and banner show while following. Presence carries `viewport`.
+- New: `lib/board/find.ts`, `find-bar.tsx`, `shortcut-sheet.tsx`. `Participants` avatars are
+  buttons.
+- Verified: tsc, eslint and `next build` pass. Scripted find checks (case-insensitive across all
+  five text sources, reading order, blank query). They caught a row-grouping bug, now fixed.
+  **Not browser-verified** (no Docker in this session). Follow mode in particular needs two
+  browsers.
+
+## 2026-12-02 (M5c2: connector styles + labels)
+- Connectors get a route (straight / elbow / curved), width, dash, start and end caps (none /
+  arrow / dot) and a one-line label at the midpoint (ADR-026). Old connectors look the same.
+- Properties panel: a **Line** section for the selection or the connector tool's defaults.
+  Double-click a connector (line or label) to edit its label. Copying puts labels into the
+  plain-text clipboard. The connector draft line uses the tool colour.
+- Export and thumbnails draw the same routes, caps, dashes and labels. Selection and export
+  bounds include labels.
+- New module `lib/board/connector.ts` (`connectorEnds` moved here from `geometry.ts`;
+  `dashArray` from `shapes.ts`); `geometry.hitTestAny`.
+- Verified: tsc, eslint and `next build` pass. Scripted geometry checks: the default
+  connector ends where the old one did; arrow pull-back; horizontal and vertical elbows; curve
+  control points and midpoint; fallback to straight when boxes overlap; dash scaling; line and
+  label hit tests; bounds including the label; cap markers. **Not browser-verified:** Docker
+  isn't available in this session.
+
+## 2026-12-02 (M5c1: grid, snapping, guides, navigation)
+- Dot grid (20 px, coarser when zoomed out) and snap-to-grid toggle. Smart guides to other
+  layers' edges and centres while moving and resizing; Ctrl/Cmd skips snapping. New layers snap
+  to the grid when snapping is on (ADR-025).
+- Navigation bar (bottom left): zoom −/%/+, fit to content, grid/snap/minimap toggles. Minimap
+  with click/drag to pan. Shortcuts Shift+1 / Shift+2 (fit all / selection), Ctrl+= / Ctrl+− /
+  Ctrl+0.
+- Grid, snap, minimap and panel-collapsed are per-user preferences (`hooks/use-stored-flag.ts`).
+- New modules `lib/board/camera.ts` and `lib/board/snap.ts`, plus `navigation.tsx`. Moves are
+  tracked from the gesture origin (`Translating` state changed).
+- Verified: tsc, eslint and `next build` pass. The snap/camera helpers were checked with a
+  scripted run (guide snapping, centre alignment, guide beating the grid, grid fallback, handle
+  snap, zoom steps, zoom-at-pointer, fit, centre). **Not browser-verified:** Docker wasn't
+  available in this session, so the compose stack couldn't be started.
+
 ## 2026-12-01 (M5b: editing tools)
 - Copy / cut / paste through the system clipboard (across tabs and boards; paste at the
   pointer), duplicate (Ctrl+D), select all, arrow-key nudge (Shift = 10 px) (ADR-024).

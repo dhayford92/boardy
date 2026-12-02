@@ -12,7 +12,7 @@ never loses work.
 **Current state (2026-12-01):** M3 built (v0.2 scope): connectors, frames, images, board
 sharing (members + links), preview thumbnails, uploaded avatars (all tested and browser-verified).
 **M4 built (v0.3 scope):** export (PNG/SVG/PDF), comments, templates.
-**In progress:** v1 roadmap M5–M11 (ADR-022). M5a (shape library + properties panel) and M5b (editing tools) done; M5c (grid, snapping, navigation, connector styles) next. M2 (realtime
+**In progress:** v1 roadmap M5–M11 (ADR-022). M5a (shape library + properties panel), M5b (editing tools) and M5c (grid, snapping, guides, navigation, connector styles + labels) done; M5d in three parts (ADR-027): M5d1 (find, shortcut sheet, follow mode) and M5d2 (`Y.Text` for notes, text and shape labels) done; M5d3 (version history + restore, editors only) next. M2 (realtime
 canvas) and M1 (below) done. Self-hosted with `docker compose up`:
 accounts (email + optional GitHub/Google), workspaces with members/invites/roles, boards
 (create, rename, duplicate, delete, search, favourites, private/workspace visibility). Boards

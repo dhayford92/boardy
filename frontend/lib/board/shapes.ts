@@ -4,7 +4,10 @@
  * Every style field is optional; the defaults here reproduce the pre-M5a look.
  */
 import { LayerType, ShapeKind, type Layer, type ShapedLayer, type TextAlign, type XYWH } from "@/types/canvas";
+import { dashArray } from "./connector";
 import { contrastText, layerFontSize } from "./geometry";
+
+export { dashArray };
 
 export const SHAPE_LIBRARY: { kind: ShapeKind; label: string }[] = [
   { kind: ShapeKind.Triangle, label: "Triangle" },
@@ -132,12 +135,6 @@ export function textOf(layer: Layer): string {
   return "";
 }
 
-export function dashArray(layer: ShapedLayer): string | undefined {
-  const w = layer.stroke_width ?? DEFAULT_STROKE_WIDTH;
-  if (layer.stroke_dash === "dashed") return `${w * 4} ${w * 2.5}`;
-  if (layer.stroke_dash === "dotted") return `${w} ${w * 1.8}`;
-  return undefined;
-}
 
 /** SVG attributes for a shape's fill + border. */
 export function shapePaint(layer: ShapedLayer) {

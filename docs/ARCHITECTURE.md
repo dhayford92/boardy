@@ -179,9 +179,12 @@ doc.
 **Yjs document shape:**
 - `layers: Y.Map<layer_id, Y.Map>`, holding `type`, `x`, `y`, `width`, `height`, `rotation`,
   `fill`, `stroke`, `text` (`Y.Text` for text/notes), `points` (pen), `frame_id?`, `asset_id?`.
-  Connectors also carry `from: {layer_id, anchor}` and `to: {…}`.
+  Connectors carry `from_id`/`to_id` (centre-to-edge; per-side anchors are not built yet) plus
+  optional `route`, `stroke_width`, `stroke_dash`, `start_cap`, `end_cap` and `label`
+  (ADR-026). The full field list lives in `frontend/types/canvas.ts`.
 - `layer_order: Y.Array<layer_id>`, which sets z-order.
-- `meta: Y.Map`, for the background and grid settings.
+- `meta: Y.Map`, for board-level settings such as the background. (Grid, snap and minimap
+  are per-user view preferences instead, ADR-025.)
 
 Undo/redo uses `Y.UndoManager` scoped to local changes, so each user undoes only their own
 edits.

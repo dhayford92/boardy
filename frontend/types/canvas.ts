@@ -3,7 +3,8 @@
  *   layers:      Y.Map<layerId, Y.Map>   one Y.Map per layer, so concurrent edits to different
  *                                        properties (move vs. recolour) merge instead of clobbering
  *   layer_order: Y.Array<layerId>        z-order, back → front
- * Text content is a plain string (last writer wins) in M2; Y.Text is a later upgrade (ADR-014).
+ * Note/text values and shape labels are Y.Text in the doc since M5d2 (ADR-028; strings before
+ * that are upgraded on first edit). The snapshot below sees them as plain strings (toJSON).
  * M3 adds frames, images and connectors (ADR-015).
  * M5a adds the shape library and optional style fields (ADR-023): every field is optional with
  * a default that matches the old look, so documents from before M5a render unchanged.
@@ -111,12 +112,25 @@ export interface ImageLayer extends BaseLayer {
   type: LayerType.Image;
   asset_id: string; // served via /assets/{id} (short-lived presigned redirect)
 }
+export type ConnectorRoute = "straight" | "elbow" | "curved";
+export type ConnectorCap = "none" | "arrow" | "dot";
+
+/** Connector line style (ADR-026). Absent = the pre-M5c look: straight, 2 px, solid, end arrow. */
+export interface ConnectorStyle {
+  route?: ConnectorRoute; // default straight
+  stroke_width?: number; // default 2
+  stroke_dash?: StrokeDash; // default solid
+  start_cap?: ConnectorCap; // default none
+  end_cap?: ConnectorCap; // default arrow
+}
+
 /** Arrow between two layers. No own geometry: drawn between the endpoints' current bounds. */
-export interface ConnectorLayer extends Arrangeable {
+export interface ConnectorLayer extends Arrangeable, ConnectorStyle {
   type: LayerType.Connector;
   from_id: string;
   to_id: string;
   fill: string; // stroke colour (named fill so colour tools treat all layers alike)
+  label?: string; // one line of text at the middle of the line
 }
 
 /** Layers with a box (everything except connectors). */
@@ -167,7 +181,9 @@ export type CanvasState =
   | { mode: CanvasMode.None }
   | { mode: CanvasMode.Pressing; origin: Point }
   | { mode: CanvasMode.SelectionNet; origin: Point; current: Point }
-  | { mode: CanvasMode.Translating; current: Point; ids: string[] } // ids incl. frame contents
+  // ids incl. frame contents. Moves are tracked from `origin` so snapping (ADR-025) can adjust the
+  // total offset; `applied` is the offset already written to the doc, `start` the initial bounds.
+  | { mode: CanvasMode.Translating; origin: Point; applied: Point; ids: string[]; start: XYWH | null }
   | { mode: CanvasMode.Inserting; layerType: InsertableLayer; shapeKind?: ShapeKind }
   | { mode: CanvasMode.Resizing; initialBounds: XYWH; corner: Side; initialPoints?: number[][]; rotation?: number }
   | { mode: CanvasMode.Rotating; id: string; center: Point }
@@ -180,4 +196,5 @@ export interface Presence {
   user?: { id?: string; name?: string; color?: string };
   cursor: Point | null;
   selection: string[];
+  viewport?: XYWH; // canvas-space area on their screen, for follow mode (ADR-027)
 }

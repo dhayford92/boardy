@@ -37,7 +37,8 @@ import { DEFAULT_RADIUS, DEFAULT_STROKE_WIDTH, fontSizeOf } from "@/lib/board/sh
 import type { StylePatch } from "@/lib/board/mutations";
 import type { Alignment } from "@/lib/board/arrange";
 import { cn } from "@/lib/utils";
-import { LayerType, hasText, isShaped, type Layer, type StrokeDash, type TextAlign } from "@/types/canvas";
+import { DEFAULT_CONNECTOR_WIDTH, endCapOf, routeOf, startCapOf } from "@/lib/board/connector";
+import { LayerType, hasText, isShaped, type ConnectorCap, type ConnectorRoute, type Layer, type StrokeDash, type TextAlign } from "@/types/canvas";
 
 /** Style changes plus the two fields every layer kind uses differently. */
 export type PropertyPatch = StylePatch & { fill?: string; size?: number };
@@ -50,6 +51,28 @@ const DASHES: { value: StrokeDash; label: string; dash?: string }[] = [
   { value: "dashed", label: "Dashed", dash: "6 4" },
   { value: "dotted", label: "Dotted", dash: "1.5 3" },
 ];
+
+const ROUTES: { value: ConnectorRoute; label: string; d: string }[] = [
+  { value: "straight", label: "Straight", d: "M 2 12 L 22 2" },
+  { value: "elbow", label: "Elbow", d: "M 2 12 H 12 V 2 H 22" },
+  { value: "curved", label: "Curved", d: "M 2 12 C 12 12 12 2 22 2" },
+];
+const CAPS: { value: ConnectorCap; label: string }[] = [
+  { value: "none", label: "None" },
+  { value: "arrow", label: "Arrow" },
+  { value: "dot", label: "Dot" },
+];
+
+/** A small picture of a line end; `flip` points it left (the start of the line). */
+function CapIcon({ cap, flip }: { cap: ConnectorCap; flip?: boolean }) {
+  return (
+    <svg width="24" height="10" aria-hidden style={flip ? { transform: "scaleX(-1)" } : undefined}>
+      <line x1="2" y1="5" x2={cap === "arrow" ? 17 : 19} y2="5" stroke="currentColor" strokeWidth="2" />
+      {cap === "arrow" && <path d="M 15 1 L 22 5 L 15 9 z" fill="currentColor" />}
+      {cap === "dot" && <circle cx="19" cy="5" r="3" fill="currentColor" />}
+    </svg>
+  );
+}
 
 /** Selection-only actions (ADR-024). Optional parts appear only when they apply. */
 export interface Arrange {
@@ -100,6 +123,7 @@ export default function PropertiesPanel({ title, items, onChange, arrange, colla
   const texty = items.filter(hasText);
   const rect = items.find((l) => l.type === LayerType.Rectangle);
   const path = items.find((l) => l.type === LayerType.Path);
+  const conn = items.find((l) => l.type === LayerType.Connector);
   const hasFill = items.some((l) => l.type !== LayerType.Image);
   const fillLabel = items.every((l) => l.type === LayerType.Text || l.type === LayerType.Path || l.type === LayerType.Connector)
     ? "Colour"
@@ -253,6 +277,68 @@ export default function PropertiesPanel({ title, items, onChange, arrange, colla
                 <Swatches value={t0.text_color ?? null} allowNone noneLabel="Automatic" onPick={(c) => onChange({ text_color: c ?? undefined })} />
               </Row>
             )}
+          </Section>
+        )}
+
+        {!arrange?.locked && conn && conn.type === LayerType.Connector && (
+          <Section label="Line">
+            <Row label="Route">
+              <Segmented
+                label="Connector route"
+                options={ROUTES.map((r) => ({
+                  value: r.value,
+                  title: r.label,
+                  label: (
+                    <svg width="24" height="14" aria-hidden>
+                      <path d={r.d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                    </svg>
+                  ),
+                }))}
+                value={routeOf(conn)}
+                onPick={(r) => onChange({ route: r === "straight" ? undefined : r })}
+              />
+            </Row>
+            <Row label="Width">
+              <Segmented
+                label="Line width"
+                options={STROKE_WIDTHS.map((w) => ({ value: w, label: `${w}` }))}
+                value={conn.stroke_width ?? DEFAULT_CONNECTOR_WIDTH}
+                onPick={(w) => onChange({ stroke_width: w === DEFAULT_CONNECTOR_WIDTH ? undefined : w })}
+              />
+            </Row>
+            <Row label="Style">
+              <Segmented
+                label="Line style"
+                options={DASHES.map((d) => ({
+                  value: d.value,
+                  label: (
+                    <svg width="24" height="8" aria-hidden>
+                      <line x1="1" y1="4" x2="23" y2="4" stroke="currentColor" strokeWidth="2" strokeDasharray={d.dash} />
+                    </svg>
+                  ),
+                  title: d.label,
+                }))}
+                value={conn.stroke_dash ?? "solid"}
+                onPick={(d) => onChange({ stroke_dash: d === "solid" ? undefined : d })}
+              />
+            </Row>
+            <Row label="Start">
+              <Segmented
+                label="Line start"
+                options={CAPS.map((c) => ({ value: c.value, title: c.label, label: <CapIcon cap={c.value} flip /> }))}
+                value={startCapOf(conn)}
+                onPick={(c) => onChange({ start_cap: c === "none" ? undefined : c })}
+              />
+            </Row>
+            <Row label="End">
+              <Segmented
+                label="Line end"
+                options={CAPS.map((c) => ({ value: c.value, title: c.label, label: <CapIcon cap={c.value} /> }))}
+                value={endCapOf(conn)}
+                onPick={(c) => onChange({ end_cap: c === "arrow" ? undefined : c })}
+              />
+            </Row>
+            {arrange && <p className="text-muted-foreground text-xs">Double-click the line to add a label.</p>}
           </Section>
         )}
 

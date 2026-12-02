@@ -3,14 +3,30 @@
  * (so Y.UndoManager tracks only *our* edits: per-user undo).
  */
 import * as Y from "yjs";
-import { LayerType, ShapeKind, hasText, isShaped, type BoxLayer, type InsertableLayer, type Layer, type Point, type ShapeStyle, type TextStyle, type XYWH } from "@/types/canvas";
+import {
+  LayerType,
+  ShapeKind,
+  hasText,
+  isShaped,
+  type BoxLayer,
+  type ConnectorStyle,
+  type InsertableLayer,
+  type Layer,
+  type Point,
+  type ShapeStyle,
+  type TextStyle,
+  type XYWH,
+} from "@/types/canvas";
 import { LOCAL_ORIGIN, layerOrder, layersMap } from "./store";
+import { COLLAB_TEXT_KEYS } from "./text";
 
 const MAX_LAYERS = 5000; // keep the SVG renderer usable (docs section 13)
 
+/** A layer as a Y.Map. Text on notes, text layers and shapes starts as Y.Text (ADR-028). */
 function toYMap(layer: Layer): Y.Map<unknown> {
   const map = new Y.Map<unknown>();
-  Object.entries(layer).forEach(([k, v]) => map.set(k, v));
+  const collab = layer.type === LayerType.Text || layer.type === LayerType.Note || isShaped(layer);
+  Object.entries(layer).forEach(([k, v]) => map.set(k, collab && COLLAB_TEXT_KEYS.has(k) && typeof v === "string" ? new Y.Text(v) : v));
   return map;
 }
 
@@ -26,10 +42,11 @@ export function insertLayer(doc: Y.Doc, layer: Layer): string | null {
   return id;
 }
 
-/** Arrow from one layer to another (endpoints are layer ids; geometry is derived). */
-export function insertConnector(doc: Y.Doc, fromId: string, toId: string, fill: string): string | null {
+/** Arrow from one layer to another (endpoints are layer ids; geometry is derived), with the
+ * connector tool's style. */
+export function insertConnector(doc: Y.Doc, fromId: string, toId: string, fill: string, style: StylePatch = {}): string | null {
   if (fromId === toId) return null;
-  return insertLayer(doc, { type: LayerType.Connector, from_id: fromId, to_id: toId, fill });
+  return insertLayer(doc, withStyle({ type: LayerType.Connector, from_id: fromId, to_id: toId, fill }, style));
 }
 
 /** Image layer for a verified asset, centred on `at`, scaled to fit within `maxSide`. */
@@ -72,16 +89,19 @@ export function translateLayers(doc: Y.Doc, ids: string[], dx: number, dy: numbe
 }
 
 /** Style fields and who takes them: shape fields on shapes, text fields on anything with text,
- * `radius` on rectangles. Fields set to `undefined` are removed (back to the default). */
-export type StylePatch = Partial<ShapeStyle & TextStyle & { radius: number; size: number }>;
+ * `radius` on rectangles, line fields on connectors (width and dash are shared with borders).
+ * Fields set to `undefined` are removed (back to the default). */
+export type StylePatch = Partial<ShapeStyle & TextStyle & ConnectorStyle & { radius: number; size: number }>;
 const SHAPE_FIELDS = new Set(["stroke", "stroke_width", "stroke_dash", "fill_opacity"]);
 const TEXT_FIELDS = new Set(["font_size", "bold", "italic", "align", "text_color"]);
+const CONNECTOR_FIELDS = new Set(["stroke_width", "stroke_dash", "route", "start_cap", "end_cap"]);
 
 /** Whether a style field means anything on this layer. */
 export function styleApplies(key: string, layer: Layer): boolean {
   return (
     (SHAPE_FIELDS.has(key) && isShaped(layer)) ||
     (TEXT_FIELDS.has(key) && hasText(layer)) ||
+    (CONNECTOR_FIELDS.has(key) && layer.type === LayerType.Connector) ||
     (key === "radius" && layer.type === LayerType.Rectangle) ||
     (key === "size" && layer.type === LayerType.Path)
   );

@@ -106,11 +106,18 @@ Protection: `proxy.ts` only (ADR-012). `next` redirects are restricted to same-s
 - `hooks/use-board-connection.ts`: Y.Doc, y-websocket provider (fresh ticket per connect,
   backoff, permanent close codes, `disableBc`), `BoardStore`, per-user `Y.UndoManager`.
 - `lib/board/store.ts` (snapshot store, `LOCAL_ORIGIN`), `mutations.ts` (all doc writes, one
-  transaction each), `geometry.ts` (resize, hit testing, stroke paths, colours).
+  transaction each), `geometry.ts` (resize, hit testing, stroke paths, colours), `arrange.ts`
+  (clipboard, groups, align, rotation), `camera.ts` (zoom, fit, centre), `snap.ts` (smart
+  guides + grid, ADR-025) and `text.ts` (Y.Text diff edits, caret
+  helpers, ADR-028), `connector.ts` (connector routes, caps, label position, bounds
+  and hit tests, ADR-026; used by the canvas and the export renderer).
 - `hooks/use-board-store.ts`: `useLayerIds`, `useLayer`, `useLayers`, `usePeers`, `useUndoState`.
 - `app/(app)/board/[boardId]/_components/`: `canvas.tsx` (pointer state machine, camera,
-  shortcuts, presence), `layers/layer-preview.tsx`, `selection-box.tsx`, `selection-tools.tsx`,
-  `presence.tsx` (cursors, participants), `toolbar.tsx`, `info.tsx`. `Canvas` is keyed by
+  shortcuts, presence, dot grid, guides), `layers/layer-preview.tsx`, `selection-box.tsx`,
+  `properties-panel.tsx`, `navigation.tsx` (zoom bar + minimap), `find-bar.tsx`,
+  `shortcut-sheet.tsx`, `presence.tsx` (cursors,
+  participants), `toolbar.tsx`, `info.tsx`. View preferences (grid, snap, minimap, panel
+  collapsed) use `hooks/use-stored-flag.ts` (localStorage). `Canvas` is keyed by
   board id (one doc per mount).
 
 ## State boundaries

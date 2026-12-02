@@ -1,5 +1,6 @@
 import type { BoxLayer, Camera, Layer, Point, XYWH } from "@/types/canvas";
 import { LayerType, Side, isBox } from "@/types/canvas";
+import { connectorBounds, connectorGeometry, hitsConnector } from "./connector";
 
 export const PALETTE = ["#fbbf24", "#f87171", "#4ade80", "#60a5fa", "#c084fc", "#f472b6", "#1f2937", "#ffffff"];
 
@@ -141,22 +142,20 @@ export function hitTest(order: string[], layers: Map<string, Layer>, p: Point): 
   return undefined;
 }
 
-/** Where the centre-to-centre line between two boxes leaves each box (so arrows touch edges). */
-export function connectorEnds(from: XYWH, to: XYWH): { x1: number; y1: number; x2: number; y2: number } {
-  const c1 = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
-  const c2 = { x: to.x + to.width / 2, y: to.y + to.height / 2 };
-  const edge = (b: XYWH, c: Point, dx: number, dy: number) => {
-    const t = Math.min(
-      dx ? b.width / 2 / Math.abs(dx) : Number.POSITIVE_INFINITY,
-      dy ? b.height / 2 / Math.abs(dy) : Number.POSITIVE_INFINITY,
-    );
-    return Number.isFinite(t) ? { x: c.x + dx * t, y: c.y + dy * t } : c;
-  };
-  const dx = c2.x - c1.x;
-  const dy = c2.y - c1.y;
-  const a = edge(from, c1, dx, dy);
-  const b = edge(to, c2, -dx, -dy);
-  return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+/** Topmost layer under a point, connectors included (within `tolerance` of the line or on its
+ * label). Used for double-click, where a connector's label can be edited. */
+export function hitTestAny(order: string[], layers: Map<string, Layer>, p: Point, tolerance: number): string | undefined {
+  for (let i = order.length - 1; i >= 0; i--) {
+    const l = layers.get(order[i]);
+    if (isBox(l)) {
+      if (containsLayer(l, p)) return order[i];
+    } else if (l?.type === LayerType.Connector) {
+      const from = layers.get(l.from_id);
+      const to = layers.get(l.to_id);
+      if (isBox(from) && isBox(to) && hitsConnector(l, connectorGeometry(l, from, to), p, tolerance)) return order[i];
+    }
+  }
+  return undefined;
 }
 
 /** Box layers fully inside a frame: they travel with it when it moves. */
@@ -183,10 +182,7 @@ export function selectionBounds(ids: string[], layers: Map<string, Layer>): XYWH
     else if (l?.type === LayerType.Connector) {
       const from = layers.get(l.from_id);
       const to = layers.get(l.to_id);
-      if (isBox(from) && isBox(to)) {
-        const { x1, y1, x2, y2 } = connectorEnds(from, to);
-        boxes.push({ x: Math.min(x1, x2), y: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) });
-      }
+      if (isBox(from) && isBox(to)) boxes.push(connectorBounds(l, connectorGeometry(l, from, to)));
     }
   }
   return boundsOf(boxes);
